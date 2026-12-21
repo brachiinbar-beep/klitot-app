@@ -352,7 +352,7 @@ async function showUsers() {
     <form class="card grid2" id="uf">
       <label>שם<input name="full_name" required></label>
       <label>מייל<input name="email" type="email" required></label>
-      <label>סיסמה ראשונית (8+ תווים)<input name="password" minlength="8" required></label>
+      <label>סיסמה ראשונית (ריק = נשלחת הזמנה במייל)<input name="password" minlength="8"></label>
       <label>תפקיד<select name="role">${Object.entries(ROLE_HE).map(([k, v]) => `<option value="${k}" ${k === "agent" ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label>מספר סוכן (לסוכן)<input name="agent_no" inputmode="numeric"></label>
       <label>חשבון לקוח (ללקוח)<input name="customer_account" list="custs"></label>
@@ -362,7 +362,7 @@ async function showUsers() {
     <h2>קיימים</h2><div id="ul">טוען…</div>`;
   $("#uf").onsubmit = async (e) => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    try { await callAdmin({ action: "create", ...f, agent_no: f.agent_no ? Number(f.agent_no) : null }); toast("נוסף"); showUsers(); } catch (err) { toast(err.message); }
+    try { await callAdmin({ action: "create", ...f, password: f.password || undefined, redirect: location.origin + location.pathname, agent_no: f.agent_no ? Number(f.agent_no) : null }); toast("נוסף"); showUsers(); } catch (err) { toast(err.message); }
   };
   try {
     const { users } = await callAdmin({ action: "list" });
