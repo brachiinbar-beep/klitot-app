@@ -1,2 +1,1 @@
-// נכתב אוטומטית בפריסה
-window.KLITOT_CONFIG = { url: "", anonKey: "" };
+window.KLITOT_CONFIG = { url: "https://gjcuwjcwzkbgodpavkbw.supabase.co", anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdqY3V3amN3emtiZ29kcGF2a2J3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NzA0NjgsImV4cCI6MjExMzM0NjQ2OH0.SFTpFQXJmkNi3cpDC0IT9vDPIxYx3alS3faeQCv7-s8" };
