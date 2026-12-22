@@ -239,3 +239,8 @@ table{background:#fffaf0}
 
 .item .pic{border:0!important;background:transparent!important;margin:0}
 .item .pic .thumb{mix-blend-mode:multiply}
+
+/* ---- רקע עמוד בהיר יותר ---- */
+body{background:#fdfaf3!important}
+.thumb{border:0!important;box-shadow:none!important}
+.mini .thumb{border:0!important}
