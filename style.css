@@ -250,3 +250,7 @@ body{background:#fdfaf3!important}
 body{background:#f4ead4!important}
 body{background:#ecdfc2!important}
 body{background:#e3d3b0!important}
+.install{text-align:center;margin-top:10px}
+.install .dl{display:block;text-align:center}
+.dlhelp{font-size:13px;margin-top:6px}
+body{background:#ecdfc2!important}

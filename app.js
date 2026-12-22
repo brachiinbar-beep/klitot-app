@@ -25,6 +25,15 @@ const FAV = "★ מועדפים";
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
 function loadCart() { try { return JSON.parse(localStorage.getItem("cart") || "{}"); } catch { return {}; } }
 function saveCart() { try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} }
+const IS_ANDROID = /android/i.test(navigator.userAgent) && !/wv\)/.test(navigator.userAgent) && !navigator.userAgent.includes("; wv");
+const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const IN_APP = matchMedia("(display-mode: standalone)").matches || navigator.userAgent.includes("; wv");
+function installBox() {
+  if (IN_APP) return "";
+  if (IS_ANDROID) return `<a class="btn gold dl" href="inbar.apk" download>📲 הורדת האפליקציה לטלפון</a><div class="mut dlhelp">אחרי ההורדה: לפתוח את הקובץ ← "התקנה". אם הטלפון שואל — לאשר התקנה ממקור זה.</div>`;
+  if (IS_IOS) return `<div class="mut dlhelp">📲 להתקנה באייפון: כפתור השיתוף ← "הוספה למסך הבית"</div>`;
+  return `<a class="link" href="inbar.apk" download>📲 הורדת האפליקציה לאנדרואיד</a>`;
+}
 const isStaff = () => me && (me.role === "admin" || me.role === "approver");
 const itemByKey = (k) => items.find((i) => i.item_key === k);
 const lineUnits = (it, l) => (Number(l.packs) || 0) * (Number(it?.pack_qty) || 0) + (Number(l.units) || 0);
@@ -56,6 +65,7 @@ function showLogin(msg = "") {
     <label>סיסמה<input id="lp" type="password" autocomplete="current-password" required></label>
     <button class="pri">כניסה</button>
     <button type="button" class="link" id="forgot">שכחתי סיסמה</button>
+    <div class="install">${installBox()}</div>
     <div class="signup"><b>לקוח של ענבר?</b> פתחו משתמש לבד: כתבו למעלה את המייל שרשום אצלנו ולחצו <button type="button" class="link" id="signup">פתיחת משתמש ללקוח</button></div>
   </form>`;
   $("#lf").onsubmit = async (e) => {
@@ -147,7 +157,7 @@ async function showHome() {
   view.innerHTML = `<section class="hero">
       <div><div class="hello">${hello}, ${esc(me.full_name || "")}</div>
       <div class="sub">${new Date().toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div></div>
-      <div class="row"><a class="btn gold" href="#catalog">הזמנה חדשה</a>${lines ? `<a class="btn ghost" href="#cart">לסל (${lines})</a>` : ""}</div>
+      <div class="row"><a class="btn gold" href="#catalog">הזמנה חדשה</a>${IS_ANDROID && !IN_APP ? `<a class="btn ghost" href="inbar.apk" download>📲 הורדת האפליקציה</a>` : ""}${lines ? `<a class="btn ghost" href="#cart">לסל (${lines})</a>` : ""}</div>
     </section>
     <div class="tiles" id="tiles">
       <a class="tile" href="#catalog"><div class="t">פריטים בקטלוג</div><div class="v">${items.length.toLocaleString("he-IL")}</div></a>
