@@ -123,13 +123,12 @@ function showCatalog() {
     <div class="row"><h1 class="grow">קטלוג</h1>
       <input id="q" placeholder="חיפוש לפי שם, ברקוד או מפתח" style="max-width:340px" value="${esc(search)}"></div>
     <div class="cat">
-      <div class="cats card">
+      <div class="side"><div id="cartbar"></div><div class="cats card">
         <button data-c="" class="${catFilter ? "" : "on"}"><span>הכל</span><span class="c mut">${items.length}</span></button>
         ${names.map((n) => `<button data-c="${esc(n)}" class="${catFilter === n ? "on" : ""}"><span>${esc(n)}</span><span class="c mut">${groups[n]}</span></button>`).join("")}
-      </div>
+      </div></div>
       <div><div class="items" id="items"></div><div id="more"></div></div>
-    </div>
-    <div id="cartbar"></div>`;
+    </div>`;
   $(".cats").onclick = (e) => { const b = e.target.closest("button[data-c]"); if (!b) return; catFilter = b.dataset.c; showCatalog(); };
   $("#q").oninput = (e) => { search = e.target.value; renderItems(); };
   renderItems(); renderCartBar();
@@ -180,7 +179,7 @@ function cartTotals() {
 function renderCartBar() {
   const el = $("#cartbar"); if (!el) return;
   const { lines, sum } = cartTotals();
-  el.innerHTML = lines ? `<div class="cartbar"><b>${lines} פריטים</b><span>₪${money(sum)} לפני מע"מ</span><span class="grow"></span><button id="goCart">לסל ולשליחה</button></div>` : "";
+  el.innerHTML = lines ? `<div class="cartbar"><div><b>${lines} פריטים</b> · ₪${money(sum)} לפני מע"מ</div><button id="goCart">לסל ולשליחה ←</button></div>` : "";
   if ($("#goCart")) $("#goCart").onclick = () => (location.hash = "#cart");
 }
 

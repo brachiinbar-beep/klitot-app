@@ -70,3 +70,9 @@ tr.click:hover td{background:#faf9f6}
 .sendbox .tot{font-size:16px}
 .sendbox #send{padding:12px;font-size:17px}
 @media (max-width:800px){.cartlay{grid-template-columns:1fr}.cartlay .sendbox{grid-column:1;grid-row:1;position:static}.cartlay .cartmain{grid-row:2}}
+
+.side{position:sticky;top:70px;align-self:start;display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 90px)}
+.side .cats{position:static;max-height:none;overflow:auto;flex:1;min-height:0}
+.side .cartbar{position:static;margin:0;border-radius:var(--r);flex-direction:column;align-items:stretch;gap:8px}
+.side .cartbar button{padding:10px;font-size:16px}
+@media (max-width:800px){.side{position:sticky;top:0;z-index:5;max-height:none}.side .cats{max-height:none}}
