@@ -237,7 +237,5 @@ table{background:#fffaf0}
 .item .pic{background:#fff;border:1px solid #f0d77a;margin:2px}
 .card,.tile,.cats,table{background:#fdf6e4!important;border-color:#f0d77a!important}
 
-/* ---- ניגוד: רקע בז' כהה יותר, כרטיסים בהירים ---- */
-body{background:#efe4cc!important}
-.item{background:#fffaf0!important}
-.card,.tile,.cats,table{background:#fffaf0!important}
+.item .pic{border:0!important;background:transparent!important;margin:0}
+.item .pic .thumb{mix-blend-mode:multiply}
