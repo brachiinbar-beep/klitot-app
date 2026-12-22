@@ -244,3 +244,6 @@ table{background:#fffaf0}
 body{background:#fdfaf3!important}
 .thumb{border:0!important;box-shadow:none!important}
 .mini .thumb{border:0!important}
+
+/* ---- כרטיסי מוצר בהירים יותר ---- */
+.item{background:#fef7e6!important}
