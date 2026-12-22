@@ -191,19 +191,23 @@ function showCart() {
   const custSel = me.role === "customer" ? "" : `<label>לקוח<select id="cust"><option value="">בחירת לקוח…</option>
       ${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label>`;
   view.innerHTML = `<h1>סל הזמנה</h1>
-    ${entries.length ? `<table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">יחידות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th><th class="num">סכום</th><th></th></tr></thead><tbody>
+    ${entries.length ? `<div class="cartlay">
+    <aside class="card sendbox">
+      ${custSel}
+      <label>תאריך אספקה רצוי<input id="dd" type="date"></label>
+      <label>הערות להזמנה<textarea id="notes" rows="2"></textarea></label>
+      <div class="tot">${entries.length} פריטים · <b>₪${money(sum)}</b> לפני מע"מ</div>
+      <button class="pri" id="send">שליחה לאישור</button>
+      <a href="#catalog">חזרה לקטלוג להוספת פריטים</a>
+    </aside>
+    <div class="cartmain"><table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">יחידות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th><th class="num">סכום</th><th></th></tr></thead><tbody>
       ${entries.map(([k, l]) => { const it = itemByKey(k); const u = lineUnits(it, l); return `<tr>
         <td>${esc(it.name)}<div class="mut">${esc(it.sort_name)} · ${esc(k)}</div></td>
         <td class="num">${l.packs || ""}</td><td class="num">${l.units || ""}</td><td class="num">${u}</td>
         <td class="num">${money(it.price)}</td><td class="num">${money(u * it.price)}</td>
         <td><button class="link" data-del="${esc(k)}">הסרה</button></td></tr>`; }).join("")}
       <tr><th colspan="5">סה"כ לפני מע"מ</th><th class="num">${money(sum)}</th><th></th></tr></tbody></table>
-    <div class="card grid2" style="margin-top:14px">
-      ${custSel}
-      <label>תאריך אספקה רצוי<input id="dd" type="date"></label>
-      <label style="grid-column:1/-1">הערות להזמנה<textarea id="notes" rows="2"></textarea></label>
-    </div>
-    <div class="row" style="margin-top:14px"><button class="pri" id="send">שליחה לאישור</button><a href="#catalog">חזרה לקטלוג</a><span class="grow"></span><button class="bad" id="clr">ריקון הסל</button></div>`
+    <div class="row" style="margin-top:14px"><span class="grow"></span><button class="bad" id="clr">ריקון הסל</button></div></div></div>`
     : `<div class="empty">הסל ריק. <a href="#catalog">לקטלוג</a></div>`}`;
   view.onclick = (e) => { const d = e.target.closest("[data-del]"); if (d) { delete cart[d.dataset.del]; saveCart(); showCart(); } };
   if (!entries.length) return;

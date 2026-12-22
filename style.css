@@ -62,3 +62,11 @@ tr.click:hover td{background:#faf9f6}
   .cats button{white-space:nowrap;width:auto}
   .cats .c{display:none}
 }
+
+.cartlay{display:grid;grid-template-columns:1fr 300px;gap:16px;align-items:start}
+.cartlay .sendbox{grid-column:2;grid-row:1;position:sticky;top:12px;display:flex;flex-direction:column;gap:10px}
+.cartlay .cartmain{grid-column:1;grid-row:1;min-width:0;overflow-x:auto}
+.sendbox select,.sendbox input,.sendbox textarea{width:100%}
+.sendbox .tot{font-size:16px}
+.sendbox #send{padding:12px;font-size:17px}
+@media (max-width:800px){.cartlay{grid-template-columns:1fr}.cartlay .sendbox{grid-column:1;grid-row:1;position:static}.cartlay .cartmain{grid-row:2}}
