@@ -153,9 +153,12 @@ async function showHome() {
       <a class="tile" href="#catalog"><div class="t">פריטים בקטלוג</div><div class="v">${items.length.toLocaleString("he-IL")}</div></a>
       <a class="tile" href="#cart"><div class="t">בסל עכשיו</div><div class="v">${lines}</div><div class="s">₪${money(sum)}</div></a>
     </div>
-    <div class="grid2 homecols">
-      <div class="card"><div class="row"><h2 class="grow" style="margin:0">הזמנות אחרונות</h2><a href="#orders">לכל ההזמנות</a></div><div id="recent" class="mut">טוען…</div></div>
-      <div class="card"><div class="row"><h2 class="grow" style="margin:0">${FAV}</h2><a href="#catalog" id="toFav">לקטלוג</a></div><div id="favl"></div></div>
+    <div class="dash">
+      <div class="card wide"><div class="row"><h2 class="grow">הזמנות ב־14 הימים האחרונים</h2><span class="mut" id="sum14"></span></div><div class="bars" id="chart"></div></div>
+      <div class="card"><h2>לפי סטטוס</h2><div id="bystat" class="grow"></div></div>
+      <div class="card"><div class="row"><h2 class="grow">הזמנות אחרונות</h2><a href="#orders">לכל ההזמנות</a></div><div id="recent" class="mut">טוען…</div></div>
+      <div class="card"><h2>${isStaff() ? "לקוחות מובילים החודש" : "הפריטים שהזמנתי הכי הרבה"}</h2><div id="topc" class="mut">טוען…</div></div>
+      <div class="card"><div class="row"><h2 class="grow">${FAV}</h2><a href="#catalog" id="toFav">לקטלוג</a></div><div id="favl"></div></div>
     </div>`;
   $("#toFav").onclick = () => { catFilter = FAV; };
   const fl = items.filter((i) => favs.has(i.item_key)).slice(0, 8);
@@ -172,6 +175,28 @@ async function showHome() {
   const sums = await orderSums(list.slice(0, 6).map((o) => o.id));
   $("#recent").innerHTML = list.length ? list.slice(0, 6).map((o) => `<a class="mini" href="#order/${o.id}"><span class="oid">#${o.id}</span><span class="grow">${esc(o.customer_name)}<span class="mut"> · ${new Date(o.created_at).toLocaleDateString("he-IL")}</span></span><b>₪${money(sums[o.id])}</b><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.status)}</span></a>`).join("")
     : `<div class="mut">עוד אין הזמנות.</div>`;
+  // גרף 14 ימים
+  const days = [...Array(14)].map((_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 13 + i); return d; });
+  const per = days.map((d) => list.filter((o) => { const t = new Date(o.created_at); return t >= d && t < new Date(d.getTime() + 864e5); }).length);
+  const mx = Math.max(1, ...per);
+  $("#chart").innerHTML = days.map((d, i) => `<div class="b" title="${d.toLocaleDateString("he-IL")}: ${per[i]}"><em>${per[i] || ""}</em><i style="height:${(per[i] / mx) * 85}%"></i><span>${d.getDate()}/${d.getMonth() + 1}</span></div>`).join("");
+  $("#sum14").textContent = `סה"כ ${per.reduce((a, b) => a + b, 0)} הזמנות`;
+  // לפי סטטוס
+  const st = {}; for (const o of list) st[o.status] = (st[o.status] || 0) + 1;
+  const smx = Math.max(1, ...Object.values(st));
+  $("#bystat").innerHTML = Object.keys(st).length ? Object.entries(st).map(([k, v]) => `<div class="rank"><span class="lbl"><span class="st ${STATUS_CLASS[k] || ""}">${esc(k)}</span></span><span class="meter"><i style="width:${(v / smx) * 100}%"></i></span><b>${v}</b></div>`).join("") : `<div class="mut">אין עדיין נתונים</div>`;
+  // מובילים
+  const allSums = await orderSums(month.map((o) => o.id));
+  if (isStaff()) {
+    const byC = {}; for (const o of month) byC[o.customer_name] = (byC[o.customer_name] || 0) + (allSums[o.id] || 0);
+    const top = Object.entries(byC).sort((a, b) => b[1] - a[1]).slice(0, 6); const tmx = Math.max(1, ...top.map((t) => t[1]));
+    $("#topc").innerHTML = top.length ? top.map(([k, v]) => `<div class="rank"><span class="lbl">${esc(k)}</span><span class="meter"><i style="width:${(v / tmx) * 100}%"></i></span><b>₪${money(v)}</b></div>`).join("") : `<div class="mut">אין עדיין הזמנות החודש</div>`;
+  } else {
+    const { data: ls } = list.length ? await sb.from("order_lines").select("item_key,item_name,packs,units").in("order_id", list.slice(0, 50).map((o) => o.id)) : { data: [] };
+    const byI = {}; for (const l of ls || []) byI[l.item_name] = (byI[l.item_name] || 0) + lineUnits(itemByKey(l.item_key), l);
+    const top = Object.entries(byI).sort((a, b) => b[1] - a[1]).slice(0, 6); const tmx = Math.max(1, ...top.map((t) => t[1]));
+    $("#topc").innerHTML = top.length ? top.map(([k, v]) => `<div class="rank"><span class="lbl">${esc(k)}</span><span class="meter"><i style="width:${(v / tmx) * 100}%"></i></span><b>${v} יח'</b></div>`).join("") : `<div class="mut">עוד אין הזמנות</div>`;
+  }
 }
 const PALETTE = ["#1e4d3b", "#8a6a2f", "#5b4a7a", "#2f5f7a", "#7a3b3b", "#4f6b3a", "#6b4f2f", "#3b5a5a"];
 function thumb(i, size = 56) {

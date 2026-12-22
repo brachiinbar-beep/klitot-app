@@ -204,10 +204,22 @@ h2{font-size:21px;font-weight:700}
 .signup{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:14px;color:var(--mut);text-align:center}
 #foot .credit{margin-top:4px;font-size:12px;opacity:.8}
 
-/* ---- אדום בהיר יותר, כמו בלוגו ---- */
-.hero{background:linear-gradient(120deg,#e8453c,#d42a2a);box-shadow:0 8px 20px rgba(224,32,32,.18)}
-.hero .sub{color:#ffe9c7}
-.cartbar{background:linear-gradient(180deg,#e8453c,#d42a2a)}
-nav a.on,button.pri{background:#d42a2a;border-color:#d42a2a}
-button.pri:hover{background:#b82222}
-h1,h2{color:#c22626}
+/* ---- דשבורד ---- */
+.hero{padding:34px 30px;min-height:150px}
+.hero .hello{font-size:38px}
+.dash{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;min-height:calc(100vh - 430px)}
+.dash .card{display:flex;flex-direction:column;min-height:280px}
+.dash .wide{grid-column:span 2}
+.dash h2{margin:0 0 10px;font-size:19px}
+.bars{display:flex;align-items:flex-end;gap:6px;flex:1;min-height:180px;padding-top:10px;border-bottom:2px solid var(--line)}
+.bars .b{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}
+.bars .b i{display:block;width:100%;max-width:34px;background:linear-gradient(180deg,#c8202a,#9e1820);border-radius:6px 6px 0 0;min-height:2px}
+.bars .b span{font-size:11px;color:var(--mut)}
+.bars .b em{font-style:normal;font-size:11px;color:var(--ink);font-weight:700}
+.rank{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.rank:last-child{border-bottom:0}
+.rank .meter{flex:1;height:8px;background:#f6efe0;border-radius:99px;overflow:hidden}
+.rank .meter i{display:block;height:100%;background:var(--sun)}
+.rank .lbl{width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rank b{min-width:64px;text-align:end}
+@media (max-width:900px){.dash{grid-template-columns:1fr}.dash .wide{grid-column:auto}}
