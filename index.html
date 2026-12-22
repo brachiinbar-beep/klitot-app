@@ -4,9 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ענבר — הזמנות</title>
-<link rel="icon" href="logo.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#9e1820">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ענבר">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Bellefair&family=Heebo:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1797931584">
+<link rel="stylesheet" href="style.css?v=1797931607">
 </head>
 <body>
 <header id="top" hidden>
@@ -21,7 +26,8 @@
 <footer id="foot">ענבר שיווק והפצה בע"מ · י.ל. ענבר חמישה כוכבים בע"מ<div class="credit">עוצב ונבנה ע"י ברכי ז.</div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=1797931584"></script>
-<script type="module" src="app.js?v=1797931584"></script>
+<script src="config.js?v=1797931607"></script>
+<script type="module" src="app.js?v=1797931607"></script>
+<script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 </body>
 </html>
