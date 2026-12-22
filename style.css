@@ -76,3 +76,28 @@ tr.click:hover td{background:#faf9f6}
 .side .cartbar{position:static;margin:0;border-radius:var(--r);flex-direction:column;align-items:stretch;gap:8px}
 .side .cartbar button{padding:10px;font-size:16px}
 @media (max-width:800px){.side{position:sticky;top:0;z-index:5;max-height:none}.side .cats{max-height:none}}
+
+/* ---- עיצוב קלאסי ---- */
+:root{--bg:#f6f1e7;--card:#fffdf8;--line:#e6dcc8;--acc:#1e4d3b;--gold:#b08d4a;--goldSoft:#efe4cc;--ink:#2a2620;--mut:#7a7062;
+  font-family:"Heebo",system-ui,"Segoe UI",Arial,sans-serif}
+body{background:var(--bg) radial-gradient(circle at 100% 0,#efe6d3 0,transparent 45%)}
+h1,h2,.brand{font-family:"Frank Ruhl Libre",Georgia,serif}
+h1{color:var(--acc);font-weight:700;border-bottom:2px solid var(--goldSoft);padding-bottom:6px}
+h2{color:var(--acc)}
+header{background:linear-gradient(180deg,#1e4d3b,#183f30);border-bottom:3px solid var(--gold);color:#f6efe0}
+header .brand{color:#e9d6a8;letter-spacing:.5px}
+header .who{color:#d9ccb0}
+header button,header #logout{background:transparent;color:#f6efe0;border-color:rgba(233,214,168,.5)}
+nav a{color:#f1e8d6}
+nav a:hover{background:rgba(255,255,255,.08)}
+nav a.on{background:var(--gold);color:#1b1710;font-weight:700}
+.card,.item,table{box-shadow:0 1px 2px rgba(60,45,20,.06)}
+th{background:var(--goldSoft);color:#4a3f2c}
+.cats button.on{background:var(--goldSoft);color:var(--acc)}
+.item.inCart{border-color:var(--gold);box-shadow:0 0 0 2px var(--goldSoft)}
+button.pri{background:var(--acc);border-color:var(--acc)}
+button.pri:hover{background:#163a2c}
+.cartbar{background:linear-gradient(180deg,#1e4d3b,#183f30);border:1px solid var(--gold)}
+.cartbar button{background:var(--gold);color:#1b1710}
+.qty button{color:var(--acc)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--goldSoft);border-color:var(--gold)}
