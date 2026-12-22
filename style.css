@@ -139,3 +139,9 @@ a.mini:hover{background:#faf6ec}
 .item:hover{box-shadow:0 6px 14px rgba(60,45,20,.1)}
 #foot{text-align:center;color:var(--mut);font-size:13px;padding:24px 0 30px;border-top:1px solid var(--line);margin-top:30px}
 @media print{header,#foot,#acts,.side{display:none!important}body{background:#fff}}
+
+/* ---- גופן כותרות ---- */
+h1,h2,.brand,.hero .hello,.tile .v{font-family:"Bellefair","Frank Ruhl Libre",serif;font-weight:400;letter-spacing:.3px}
+h1{font-size:32px}
+.hero .hello{font-size:38px}
+.tile .v{font-size:34px}
