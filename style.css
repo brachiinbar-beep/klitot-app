@@ -101,3 +101,41 @@ button.pri:hover{background:#163a2c}
 .cartbar button{background:var(--gold);color:#1b1710}
 .qty button{color:var(--acc)}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--goldSoft);border-color:var(--gold)}
+
+/* ---- פיצ'רים ---- */
+header .brand{display:flex;align-items:center;gap:8px;text-decoration:none;font-size:22px}
+header .brand small{font-family:"Heebo",sans-serif;font-size:12px;color:#cdbb8f;font-weight:400}
+.mark{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--gold);color:#1b1710;font-size:18px}
+#cartIcon{position:relative;text-decoration:none;font-size:20px;padding:4px 8px;border-radius:9px}
+#cartIcon:hover{background:rgba(255,255,255,.08)}
+#cartIcon span{position:absolute;top:-4px;inset-inline-start:-4px;background:var(--gold);color:#1b1710;border-radius:99px;font-size:11px;font-weight:700;padding:0 6px}
+.hero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;background:linear-gradient(120deg,#1e4d3b,#2b6a52);color:#f6efe0;border-radius:16px;padding:22px 24px;margin:4px 0 16px;border:1px solid var(--gold);box-shadow:0 6px 18px rgba(30,77,59,.18)}
+.hero .hello{font-family:"Frank Ruhl Libre",serif;font-size:28px;font-weight:700}
+.hero .sub{color:#d9ccb0;margin-top:4px}
+.btn{display:inline-block;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:700;border:1px solid transparent}
+.btn.gold{background:var(--gold);color:#1b1710}
+.btn.gold:hover{background:#c29c55}
+.btn.ghost{border-color:rgba(233,214,168,.6);color:#f6efe0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-decoration:none;color:var(--ink);border-top:3px solid var(--gold);transition:.15s}
+.tile:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(60,45,20,.1)}
+.tile .t{color:var(--mut);font-size:14px}
+.tile .v{font-size:30px;font-weight:700;color:var(--acc);font-family:"Frank Ruhl Libre",serif}
+.tile .v.warnv{color:var(--warn)}
+.tile .s{color:var(--mut);font-size:13px}
+.homecols{gap:16px}
+.mini{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.mini:last-child{border-bottom:0}
+a.mini:hover{background:#faf6ec}
+.mini .oid{color:var(--gold);font-weight:700;min-width:36px}
+.thumb{border-radius:10px;object-fit:cover;flex:none;background:#eee}
+.thumb.ph{display:inline-grid;place-items:center;color:#fff;font-weight:700;opacity:.9}
+.ihead{display:flex;gap:10px;align-items:flex-start}
+.fav{border:0;background:none;font-size:20px;color:#c9b78c;padding:0 2px;line-height:1}
+.fav.on{color:var(--gold)}
+.search{flex:1;max-width:420px;position:relative}
+.search input{padding-inline-start:34px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%237a7062' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l4 4'/%3E%3C/svg%3E") no-repeat right 11px center}
+.item{transition:.15s}
+.item:hover{box-shadow:0 6px 14px rgba(60,45,20,.1)}
+#foot{text-align:center;color:var(--mut);font-size:13px;padding:24px 0 30px;border-top:1px solid var(--line);margin-top:30px}
+@media print{header,#foot,#acts,.side{display:none!important}body{background:#fff}}

@@ -16,6 +16,10 @@ let customers = [];     // visible customers
 let cart = loadCart();  // { item_key: {packs, units} }
 let catFilter = "";
 let search = "";
+let sortBy = "name";
+let favs = (() => { try { return new Set(JSON.parse(localStorage.getItem("favs") || "[]")); } catch { return new Set(); } })();
+const saveFavs = () => { try { localStorage.setItem("favs", JSON.stringify([...favs])); } catch {} };
+const FAV = "★ מועדפים";
 
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
 function loadCart() { try { return JSON.parse(localStorage.getItem("cart") || "{}"); } catch { return {}; } }
@@ -38,6 +42,7 @@ async function boot() {
   await loadData();
   buildNav();
   addEventListener("hashchange", route);
+  addEventListener("keydown", (e) => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); if (location.hash !== "#catalog") location.hash = "#catalog"; setTimeout(() => $("#q")?.focus(), 50); } });
   route();
 }
 function showLogin(msg = "") {
@@ -85,22 +90,30 @@ async function loadData() {
 
 /* ---------- nav / routing ---------- */
 function buildNav() {
-  const links = [["#catalog", "קטלוג והזמנה"], ["#orders", isStaff() ? "כל ההזמנות" : "ההזמנות שלי"]];
+  const links = [["#home", "ראשי"], ["#catalog", "קטלוג והזמנה"], ["#orders", isStaff() ? "כל ההזמנות" : "ההזמנות שלי"]];
   if (isStaff()) links.push(["#approve", "לאישור"], ["#export", "לחשבשבת"]);
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${t}${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : ""}</a>`).join("");
   if (isStaff()) refreshPending();
+  updateCartIcon();
+}
+function updateCartIcon() {
+  const el = $("#cartIcon"); if (!el) return;
+  const { lines } = cartTotals();
+  el.querySelector("span").textContent = lines || "";
+  el.querySelector("span").hidden = !lines;
 }
 async function refreshPending() {
   const { count } = await sb.from("orders").select("id", { count: "exact", head: true }).eq("status", "ממתין לאישור");
   const b = $("#pendN"); if (b) { b.hidden = !count; b.textContent = count || ""; }
 }
 function route() {
-  const h = location.hash || "#catalog";
+  const h = location.hash || "#home";
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", h.startsWith(a.dataset.h)));
   if (h === "#reset") return showReset();
   if (h.startsWith("#order/")) return showOrder(Number(h.split("/")[1]));
-  ({ "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#export": showExport, "#users": showUsers, "#cart": showCart }[h] || showCatalog)();
+  window.scrollTo(0, 0);
+  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#export": showExport, "#users": showUsers, "#cart": showCart }[h] || showHome)();
 }
 function showReset() {
   view.innerHTML = `<form class="login card" id="rf"><h1>סיסמה חדשה</h1>
@@ -114,37 +127,90 @@ function showReset() {
   };
 }
 
+/* ---------- home ---------- */
+async function showHome() {
+  const hr = new Date().getHours();
+  const hello = hr < 12 ? "בוקר טוב" : hr < 17 ? "צהריים טובים" : hr < 21 ? "ערב טוב" : "לילה טוב";
+  const { lines, sum } = cartTotals();
+  view.innerHTML = `<section class="hero">
+      <div><div class="hello">${hello}, ${esc(me.full_name || "")}</div>
+      <div class="sub">${new Date().toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div></div>
+      <div class="row"><a class="btn gold" href="#catalog">הזמנה חדשה</a>${lines ? `<a class="btn ghost" href="#cart">לסל (${lines})</a>` : ""}</div>
+    </section>
+    <div class="tiles" id="tiles">
+      <a class="tile" href="#catalog"><div class="t">פריטים בקטלוג</div><div class="v">${items.length.toLocaleString("he-IL")}</div></a>
+      <a class="tile" href="#cart"><div class="t">בסל עכשיו</div><div class="v">${lines}</div><div class="s">₪${money(sum)}</div></a>
+    </div>
+    <div class="grid2 homecols">
+      <div class="card"><div class="row"><h2 class="grow" style="margin:0">הזמנות אחרונות</h2><a href="#orders">לכל ההזמנות</a></div><div id="recent" class="mut">טוען…</div></div>
+      <div class="card"><div class="row"><h2 class="grow" style="margin:0">${FAV}</h2><a href="#catalog" id="toFav">לקטלוג</a></div><div id="favl"></div></div>
+    </div>`;
+  $("#toFav").onclick = () => { catFilter = FAV; };
+  const fl = items.filter((i) => favs.has(i.item_key)).slice(0, 8);
+  $("#favl").innerHTML = fl.length ? fl.map((i) => `<div class="mini">${thumb(i, 34)}<span class="grow">${esc(i.name)}</span><b>₪${money(i.price)}</b></div>`).join("")
+    : `<div class="mut">סמנו ☆ על פריטים בקטלוג כדי למצוא אותם מהר.</div>`;
+  const list = await fetchOrders("");
+  const month = list.filter((o) => new Date(o.created_at).getMonth() === new Date().getMonth());
+  const pend = list.filter((o) => o.status === "ממתין לאישור").length;
+  const appr = list.filter((o) => o.status === "מאושר").length;
+  $("#tiles").insertAdjacentHTML("afterbegin", `
+    <a class="tile" href="${isStaff() ? "#approve" : "#orders"}"><div class="t">ממתינות לאישור</div><div class="v ${pend ? "warnv" : ""}">${pend}</div></a>
+    ${isStaff() ? `<a class="tile" href="#export"><div class="t">מאושרות לחשבשבת</div><div class="v">${appr}</div></a>` : ""}
+    <a class="tile" href="#orders"><div class="t">הזמנות החודש</div><div class="v">${month.length}</div></a>`);
+  const sums = await orderSums(list.slice(0, 6).map((o) => o.id));
+  $("#recent").innerHTML = list.length ? list.slice(0, 6).map((o) => `<a class="mini" href="#order/${o.id}"><span class="oid">#${o.id}</span><span class="grow">${esc(o.customer_name)}<span class="mut"> · ${new Date(o.created_at).toLocaleDateString("he-IL")}</span></span><b>₪${money(sums[o.id])}</b><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.status)}</span></a>`).join("")
+    : `<div class="mut">עוד אין הזמנות.</div>`;
+}
+const PALETTE = ["#1e4d3b", "#8a6a2f", "#5b4a7a", "#2f5f7a", "#7a3b3b", "#4f6b3a", "#6b4f2f", "#3b5a5a"];
+function thumb(i, size = 56) {
+  if (i.image_url) return `<img class="thumb" src="${esc(i.image_url)}" alt="" loading="lazy" style="width:${size}px;height:${size}px">`;
+  const b = i.sort_name || "?"; let h = 0; for (const ch of b) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `<span class="thumb ph" style="width:${size}px;height:${size}px;background:${PALETTE[h % PALETTE.length]};font-size:${Math.round(size / 2.6)}px">${esc(b.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2))}</span>`;
+}
+
 /* ---------- catalog ---------- */
 function showCatalog() {
   const groups = {};
   for (const i of items) groups[i.sort_name || "אחר"] = (groups[i.sort_name || "אחר"] || 0) + 1;
   const names = Object.keys(groups).sort((a, b) => a.localeCompare(b, "he"));
+  const favN = items.filter((i) => favs.has(i.item_key)).length;
   view.innerHTML = `
     <div class="row"><h1 class="grow">קטלוג</h1>
-      <input id="q" placeholder="חיפוש לפי שם, ברקוד או מפתח" style="max-width:340px" value="${esc(search)}"></div>
+      <div class="search"><input id="q" placeholder="חיפוש לפי שם, ברקוד או מפתח  ( / )" value="${esc(search)}"></div>
+      <select id="sortBy" style="max-width:170px"><option value="name">מיון: שם</option><option value="pa">מחיר: מהזול</option><option value="pd">מחיר: מהיקר</option><option value="cart">בסל קודם</option></select></div>
+    <div class="mut" id="cnt" style="margin:-6px 0 10px"></div>
     <div class="cat">
       <div class="side"><div id="cartbar"></div><div class="cats card">
         <button data-c="" class="${catFilter ? "" : "on"}"><span>הכל</span><span class="c mut">${items.length}</span></button>
+        <button data-c="${FAV}" class="${catFilter === FAV ? "on" : ""}"><span>${FAV}</span><span class="c mut">${favN}</span></button>
         ${names.map((n) => `<button data-c="${esc(n)}" class="${catFilter === n ? "on" : ""}"><span>${esc(n)}</span><span class="c mut">${groups[n]}</span></button>`).join("")}
       </div></div>
       <div><div class="items" id="items"></div><div id="more"></div></div>
     </div>`;
   $(".cats").onclick = (e) => { const b = e.target.closest("button[data-c]"); if (!b) return; catFilter = b.dataset.c; showCatalog(); };
   $("#q").oninput = (e) => { search = e.target.value; renderItems(); };
+  $("#sortBy").value = sortBy; $("#sortBy").onchange = (e) => { sortBy = e.target.value; renderItems(); };
   renderItems(); renderCartBar();
 }
 function filteredItems() {
   const q = search.trim();
-  return items.filter((i) => (!catFilter || (i.sort_name || "אחר") === catFilter) &&
-    (!q || i.name.includes(q) || (i.barcode || "").includes(q) || i.item_key === q));
+  const words = q.split(/\s+/).filter(Boolean);
+  const list = items.filter((i) => (!catFilter || (catFilter === FAV ? favs.has(i.item_key) : (i.sort_name || "אחר") === catFilter)) &&
+    (!words.length || words.every((w) => i.name.includes(w) || (i.barcode || "").includes(w) || i.item_key === w || (i.sort_name || "").includes(w))));
+  const inC = (i) => (cart[i.item_key] ? 0 : 1);
+  if (sortBy === "pa") list.sort((a, b) => a.price - b.price);
+  else if (sortBy === "pd") list.sort((a, b) => b.price - a.price);
+  else if (sortBy === "cart") list.sort((a, b) => inC(a) - inC(b));
+  return list;
 }
 function renderItems(limit = 120) {
   const list = filteredItems();
+  if ($("#cnt")) $("#cnt").textContent = `${list.length.toLocaleString("he-IL")} פריטים${catFilter ? " · " + catFilter : ""}${search ? ` · חיפוש: "${search}"` : ""}`;
   $("#items").innerHTML = list.slice(0, limit).map((i) => {
     const l = cart[i.item_key] || { packs: 0, units: 0 };
     const inCart = lineUnits(i, l) > 0;
     return `<div class="item ${inCart ? "inCart" : ""}" data-k="${esc(i.item_key)}">
-      <div class="n">${esc(i.name)}</div>
+      <div class="ihead">${thumb(i)}<div class="grow"><div class="n">${esc(i.name)}</div></div><button class="fav ${favs.has(i.item_key) ? "on" : ""}" data-fav title="מועדף">${favs.has(i.item_key) ? "★" : "☆"}</button></div>
       <div class="mut">${esc(i.sort_name)} · ${esc(i.barcode || "בלי ברקוד")} · מפתח ${esc(i.item_key)}</div>
       <div class="row"><span>₪${money(i.price)} ליח'</span><span class="mut">${i.pack_qty ? `${i.pack_qty} באריזה` : ""}</span></div>
       <div class="qty"><span class="mut">אריזות</span><button data-d="-1" data-f="packs">−</button><input data-f="packs" inputmode="numeric" value="${l.packs || ""}"><button data-d="1" data-f="packs">+</button></div>
@@ -154,6 +220,8 @@ function renderItems(limit = 120) {
   $("#more").innerHTML = list.length > limit ? `<div class="row" style="justify-content:center;margin:14px"><button id="mb">עוד ${list.length - limit} פריטים</button></div>` : "";
   if ($("#mb")) $("#mb").onclick = () => renderItems(limit + 240);
   $("#items").onclick = (e) => {
+    const fv = e.target.closest("button[data-fav]");
+    if (fv) { const k = fv.closest(".item").dataset.k; favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); fv.classList.toggle("on"); fv.textContent = favs.has(k) ? "★" : "☆"; return; }
     const b = e.target.closest("button[data-d]"); if (!b) return;
     const card = b.closest(".item"); const k = card.dataset.k; const f = b.dataset.f;
     const l = cart[k] || { packs: 0, units: 0 }; l[f] = Math.max(0, (Number(l[f]) || 0) + Number(b.dataset.d));
@@ -169,7 +237,7 @@ function renderItems(limit = 120) {
 }
 function setLine(k, l) {
   if (!(Number(l.packs) || Number(l.units))) delete cart[k]; else cart[k] = l;
-  saveCart(); renderCartBar();
+  saveCart(); renderCartBar(); updateCartIcon();
 }
 function cartTotals() {
   let lines = 0, sum = 0;
@@ -299,7 +367,9 @@ async function showOrder(id) {
   if (canEdit) acts.insertAdjacentHTML("beforeend", `<button id="sv">שמירת כמויות</button>`);
   if (isStaff() && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="pri" id="ap">אישור</button><input id="rr" placeholder="סיבת דחייה" style="max-width:260px"><button class="bad" id="rj">דחייה</button>`);
   if (!isStaff() && o.created_by === me.id && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="bad" id="cn">ביטול ההזמנה</button>`);
-  acts.insertAdjacentHTML("beforeend", `<span class="grow"></span><a href="${isStaff() ? "#approve" : "#orders"}">חזרה</a>`);
+  acts.insertAdjacentHTML("beforeend", `<button id="re">הזמנה חוזרת</button><button id="pr">הדפסה</button><span class="grow"></span><a href="${isStaff() ? "#approve" : "#orders"}">חזרה</a>`);
+  $("#re").onclick = () => { for (const l of lines || []) if (itemByKey(l.item_key)) cart[l.item_key] = { packs: l.packs, units: l.units }; saveCart(); updateCartIcon(); toast("השורות הועתקו לסל"); location.hash = "#cart"; };
+  $("#pr").onclick = () => print();
   if ($("#sv")) $("#sv").onclick = async () => {
     for (const tr of document.querySelectorAll("#lt tr[data-l]")) {
       const packs = Number(tr.querySelector("[data-f=packs]").value) || 0, units = Number(tr.querySelector("[data-f=units]").value) || 0;
