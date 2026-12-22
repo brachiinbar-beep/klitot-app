@@ -203,3 +203,11 @@ h2{font-size:21px;font-weight:700}
 .mini .thumb{object-fit:contain;background:#fff;border:1px solid var(--line)}
 .signup{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:14px;color:var(--mut);text-align:center}
 #foot .credit{margin-top:4px;font-size:12px;opacity:.8}
+
+/* ---- אדום בהיר יותר, כמו בלוגו ---- */
+.hero{background:linear-gradient(120deg,#e8453c,#d42a2a);box-shadow:0 8px 20px rgba(224,32,32,.18)}
+.hero .sub{color:#ffe9c7}
+.cartbar{background:linear-gradient(180deg,#e8453c,#d42a2a)}
+nav a.on,button.pri{background:#d42a2a;border-color:#d42a2a}
+button.pri:hover{background:#b82222}
+h1,h2{color:#c22626}
