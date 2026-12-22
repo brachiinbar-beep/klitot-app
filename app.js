@@ -17,6 +17,7 @@ let cart = loadCart();  // { item_key: {packs, units} }
 let catFilter = "";
 let search = "";
 let sortBy = "name";
+let imgSet = new Set();
 let favs = (() => { try { return new Set(JSON.parse(localStorage.getItem("favs") || "[]")); } catch { return new Set(); } })();
 const saveFavs = () => { try { localStorage.setItem("favs", JSON.stringify([...favs])); } catch {} };
 const FAV = "★ מועדפים";
@@ -85,6 +86,7 @@ async function loadAll(table, cols, filter) {
   return out;
 }
 async function loadData() {
+  try { imgSet = new Set(await (await fetch("img/list.json")).json()); } catch {}
   items = await loadAll("items", "item_key,name,barcode,sort_code,sort_name,pack_qty,price,image_url", (q) => q.eq("active", true).order("sort_name").order("name"));
   customers = await loadAll("customers", "account,name,agent_no,address,city,phone,region", (q) => q.eq("active", true).order("name"));
 }
@@ -164,7 +166,8 @@ async function showHome() {
 }
 const PALETTE = ["#1e4d3b", "#8a6a2f", "#5b4a7a", "#2f5f7a", "#7a3b3b", "#4f6b3a", "#6b4f2f", "#3b5a5a"];
 function thumb(i, size = 56) {
-  if (i.image_url) return `<img class="thumb" src="${esc(i.image_url)}" alt="" loading="lazy" style="width:${size}px;height:${size}px">`;
+  const src = i.image_url || (imgSet.has(i.item_key) ? `img/${encodeURIComponent(i.item_key)}.jpg` : "");
+  if (src) return `<img class="thumb" src="${esc(src)}" alt="" loading="lazy" style="width:${size}px;height:${size}px">`;
   const b = i.sort_name || "?"; let h = 0; for (const ch of b) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return `<span class="thumb ph" style="width:${size}px;height:${size}px;background:${PALETTE[h % PALETTE.length]};font-size:${Math.round(size / 2.6)}px">${esc(b.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2))}</span>`;
 }
@@ -211,7 +214,8 @@ function renderItems(limit = 120) {
     const l = cart[i.item_key] || { packs: 0, units: 0 };
     const inCart = lineUnits(i, l) > 0;
     return `<div class="item ${inCart ? "inCart" : ""}" data-k="${esc(i.item_key)}">
-      <div class="ihead">${thumb(i)}<div class="grow"><div class="n">${esc(i.name)}</div></div><button class="fav ${favs.has(i.item_key) ? "on" : ""}" data-fav title="מועדף">${favs.has(i.item_key) ? "★" : "☆"}</button></div>
+      <div class="pic">${thumb(i, 150)}<button class="fav ${favs.has(i.item_key) ? "on" : ""}" data-fav title="מועדף">${favs.has(i.item_key) ? "★" : "☆"}</button></div>
+      <div class="n">${esc(i.name)}</div>
       <div class="mut">${esc(i.sort_name)} · ${esc(i.barcode || "בלי ברקוד")} · מפתח ${esc(i.item_key)}</div>
       <div class="row"><span>₪${money(i.price)} ליח'</span><span class="mut">${i.pack_qty ? `${i.pack_qty} באריזה` : ""}</span></div>
       <div class="qty"><span class="mut">אריזות</span><button data-d="-1" data-f="packs">−</button><input data-f="packs" inputmode="numeric" value="${l.packs || ""}"><button data-d="1" data-f="packs">+</button></div>
