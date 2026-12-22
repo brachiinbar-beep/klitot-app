@@ -230,3 +230,9 @@ h2{font-size:21px;font-weight:700}
 .card,.tile{background:#fffaf0;border-color:#efe3c8}
 .cats{background:#fffaf0}
 table{background:#fffaf0}
+
+/* ---- כרטיסים בגוון חם ומסגרת צהבהבה ---- */
+.item{background:#fbefd3!important;border:2px solid #f0d77a!important;box-shadow:0 3px 8px rgba(150,110,20,.12)}
+.item.inCart{border-color:var(--leaf)!important;box-shadow:0 0 0 2px #dcefd2}
+.item .pic{background:#fff;border:1px solid #f0d77a;margin:2px}
+.card,.tile,.cats,table{background:#fdf6e4!important;border-color:#f0d77a!important}
