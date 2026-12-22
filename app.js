@@ -18,6 +18,27 @@ let catFilter = "";
 let search = "";
 let sortBy = "name";
 let imgSet = new Set();
+let priceCust = (() => { try { return localStorage.getItem("priceCust") || ""; } catch { return ""; } })();
+let custPrices = {};
+let recentKeys = [];
+const RECENT = "🕘 הזמנתי לאחרונה";
+async function loadRecent() {
+  const { data: os } = await sb.from("orders").select("id").eq("created_by", me.id).order("created_at", { ascending: false }).limit(20);
+  if (!os?.length) { recentKeys = []; return; }
+  const { data: ls } = await sb.from("order_lines").select("item_key,order_id").in("order_id", os.map((o) => o.id));
+  const seen = new Set(); recentKeys = [];
+  for (const o of os) for (const l of (ls || []).filter((x) => x.order_id === o.id)) if (!seen.has(l.item_key)) { seen.add(l.item_key); recentKeys.push(l.item_key); }
+}
+const canDiscount = () => me && me.role !== "customer";
+async function loadCustPrices() {
+  custPrices = {};
+  const acc = me.role === "customer" ? me.customer_account : priceCust;
+  if (!acc) return;
+  const { data } = await sb.from("customer_prices").select("item_key,price").eq("customer_account", acc).limit(5000);
+  for (const r of data || []) custPrices[r.item_key] = Number(r.price);
+}
+const priceOf = (it) => (it && custPrices[it.item_key] != null ? custPrices[it.item_key] : Number(it?.price || 0));
+const lineNet = (it, l) => lineUnits(it, l) * priceOf(it) * (1 - (Number(l.disc) || 0) / 100);
 let favs = (() => { try { return new Set(JSON.parse(localStorage.getItem("favs") || "[]")); } catch { return new Set(); } })();
 const saveFavs = () => { try { localStorage.setItem("favs", JSON.stringify([...favs])); } catch {} };
 const FAV = "★ מועדפים";
@@ -105,6 +126,7 @@ async function loadAll(table, cols, filter) {
   return out;
 }
 async function loadData() {
+  setTimeout(() => { loadCustPrices(); loadRecent(); }, 0);
   try { imgSet = new Set(await (await fetch("img/list.json")).json()); } catch {}
   items = await loadAll("items", "item_key,name,barcode,sort_code,sort_name,pack_qty,price,image_url", (q) => q.eq("active", true).order("sort_name").order("name"));
   customers = await loadAll("customers", "account,name,agent_no,address,city,phone,region", (q) => q.eq("active", true).order("name"));
@@ -228,8 +250,9 @@ function showCatalog() {
       <select id="sortBy" style="max-width:170px"><option value="name">מיון: שם</option><option value="pa">מחיר: מהזול</option><option value="pd">מחיר: מהיקר</option><option value="cart">בסל קודם</option></select></div>
     <div class="mut" id="cnt" style="margin:-6px 0 10px"></div>
     <div class="cat">
-      <div class="side"><div id="cartbar"></div><div class="cats card">
+      <div class="side">${me.role === "customer" ? "" : `<div class="card pcust"><label>מחירון של לקוח<select id="pc"><option value="">מחירון כללי</option>${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label></div>`}<div id="cartbar"></div><div class="cats card">
         <button data-c="" class="${catFilter ? "" : "on"}"><span>הכל</span><span class="c mut">${items.length}</span></button>
+        ${recentKeys.length ? `<button data-c="${RECENT}" class="${catFilter === RECENT ? "on" : ""}"><span>${RECENT}</span><span class="c mut">${recentKeys.length}</span></button>` : ""}
         <button data-c="${FAV}" class="${catFilter === FAV ? "on" : ""}"><span>${FAV}</span><span class="c mut">${favN}</span></button>
         ${names.map((n) => `<button data-c="${esc(n)}" class="${catFilter === n ? "on" : ""}"><span>${esc(n)}</span><span class="c mut">${groups[n]}</span></button>`).join("")}
       </div></div>
@@ -237,13 +260,14 @@ function showCatalog() {
     </div>`;
   $(".cats").onclick = (e) => { const b = e.target.closest("button[data-c]"); if (!b) return; catFilter = b.dataset.c; showCatalog(); };
   $("#q").oninput = (e) => { search = e.target.value; renderItems(); };
+  if ($("#pc")) $("#pc").onchange = async (e) => { priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {} await loadCustPrices(); renderItems(); renderCartBar(); };
   $("#sortBy").value = sortBy; $("#sortBy").onchange = (e) => { sortBy = e.target.value; renderItems(); };
   renderItems(); renderCartBar();
 }
 function filteredItems() {
   const q = search.trim();
   const words = q.split(/\s+/).filter(Boolean);
-  const list = items.filter((i) => (!catFilter || (catFilter === FAV ? favs.has(i.item_key) : (i.sort_name || "אחר") === catFilter)) &&
+  const list = items.filter((i) => (!catFilter || (catFilter === FAV ? favs.has(i.item_key) : catFilter === RECENT ? recentKeys.includes(i.item_key) : (i.sort_name || "אחר") === catFilter)) &&
     (!words.length || words.every((w) => i.name.includes(w) || (i.barcode || "").includes(w) || i.item_key === w || (i.sort_name || "").includes(w))));
   const inC = (i) => (cart[i.item_key] ? 0 : 1);
   if (sortBy === "pa") list.sort((a, b) => a.price - b.price);
@@ -261,7 +285,7 @@ function renderItems(limit = 120) {
       <div class="pic">${thumb(i, 150)}<button class="fav ${favs.has(i.item_key) ? "on" : ""}" data-fav title="מועדף">${favs.has(i.item_key) ? "★" : "☆"}</button></div>
       <div class="n">${esc(i.name)}</div>
       <div class="mut">${esc(i.sort_name)} · ${esc(i.barcode || "בלי ברקוד")} · מפתח ${esc(i.item_key)}</div>
-      <div class="row"><span>₪${money(i.price)} ליח'</span><span class="mut">${i.pack_qty ? `${i.pack_qty} באריזה` : ""}</span></div>
+      <div class="row"><span>₪${money(priceOf(i))} ליח'${custPrices[i.item_key] != null && custPrices[i.item_key] !== Number(i.price) ? ` <s class="mut">₪${money(i.price)}</s>` : ""}</span><span class="mut">${i.pack_qty ? `${i.pack_qty} באריזה` : ""}</span></div>
       <div class="qty"><span class="mut">אריזות</span><button data-d="-1" data-f="packs">−</button><input data-f="packs" inputmode="numeric" value="${l.packs || ""}"><button data-d="1" data-f="packs">+</button></div>
       <div class="qty"><span class="mut">יחידות</span><button data-d="-1" data-f="units">−</button><input data-f="units" inputmode="numeric" value="${l.units || ""}"><button data-d="1" data-f="units">+</button></div>
     </div>`;
@@ -290,7 +314,7 @@ function setLine(k, l) {
 }
 function cartTotals() {
   let lines = 0, sum = 0;
-  for (const [k, l] of Object.entries(cart)) { const it = itemByKey(k); if (!it) continue; lines++; sum += lineUnits(it, l) * Number(it.price || 0); }
+  for (const [k, l] of Object.entries(cart)) { const it = itemByKey(k); if (!it) continue; lines++; sum += lineNet(it, l); }
   return { lines, sum };
 }
 function renderCartBar() {
@@ -305,7 +329,7 @@ function showCart() {
   const entries = Object.entries(cart).filter(([k]) => itemByKey(k));
   const { sum } = cartTotals();
   const custSel = me.role === "customer" ? "" : `<label>לקוח<select id="cust"><option value="">בחירת לקוח…</option>
-      ${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label>`;
+      ${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label>`;
   view.innerHTML = `<h1>סל הזמנה</h1>
     ${entries.length ? `<div class="cartlay">
     <aside class="card sendbox">
@@ -316,17 +340,22 @@ function showCart() {
       <button class="pri" id="send">שליחה לאישור</button>
       <a href="#catalog">חזרה לקטלוג להוספת פריטים</a>
     </aside>
-    <div class="cartmain"><table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">יחידות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th><th class="num">סכום</th><th></th></tr></thead><tbody>
+    <div class="cartmain"><table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">יחידות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th>${canDiscount() ? '<th class="num">הנחה %</th>' : ""}<th class="num">סכום</th><th></th></tr></thead><tbody>
       ${entries.map(([k, l]) => { const it = itemByKey(k); const u = lineUnits(it, l); return `<tr>
         <td>${esc(it.name)}<div class="mut">${esc(it.sort_name)} · ${esc(k)}</div></td>
         <td class="num">${l.packs || ""}</td><td class="num">${l.units || ""}</td><td class="num">${u}</td>
-        <td class="num">${money(it.price)}</td><td class="num">${money(u * it.price)}</td>
+        <td class="num">${money(priceOf(it))}</td>${canDiscount() ? `<td class="num"><input class="disc" data-disc="${esc(k)}" inputmode="decimal" value="${l.disc || ""}" placeholder="0"></td>` : ""}<td class="num">${money(lineNet(it, l))}</td>
         <td><button class="link" data-del="${esc(k)}">הסרה</button></td></tr>`; }).join("")}
-      <tr><th colspan="5">סה"כ לפני מע"מ</th><th class="num">${money(sum)}</th><th></th></tr></tbody></table>
+      <tr><th colspan="${canDiscount() ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num">${money(sum)}</th><th></th></tr></tbody></table>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="bad" id="clr">ריקון הסל</button></div></div></div>`
     : `<div class="empty">הסל ריק. <a href="#catalog">לקטלוג</a></div>`}`;
   view.onclick = (e) => { const d = e.target.closest("[data-del]"); if (d) { delete cart[d.dataset.del]; saveCart(); showCart(); } };
   if (!entries.length) return;
+  view.onchange = async (e) => {
+    const d = e.target.closest("input[data-disc]");
+    if (d) { const v = Math.min(100, Math.max(0, Number(d.value.replace(/[^\d.]/g, "")) || 0)); cart[d.dataset.disc].disc = v; saveCart(); showCart(); return; }
+    if (e.target.id === "cust") { priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {} await loadCustPrices(); showCart(); }
+  };
   $("#clr").onclick = () => { if (confirmTwice($("#clr"))) { cart = {}; saveCart(); showCart(); } };
   $("#send").onclick = sendOrder;
 }
@@ -343,7 +372,7 @@ async function sendOrder() {
     status: "ממתין לאישור", notes: $("#notes").value.trim(), delivery_date: $("#dd").value || null,
   }).select().single();
   if (error) { btn.disabled = false; btn.textContent = "שליחה לאישור"; return toast("השליחה נכשלה: " + error.message); }
-  const lines = Object.entries(cart).map(([k, l]) => { const it = itemByKey(k); return { order_id: order.id, item_key: k, item_name: it?.name || "", packs: Number(l.packs) || 0, units: Number(l.units) || 0, price: Number(it?.price) || 0 }; });
+  const lines = Object.entries(cart).map(([k, l]) => { const it = itemByKey(k); return { order_id: order.id, item_key: k, item_name: it?.name || "", packs: Number(l.packs) || 0, units: Number(l.units) || 0, price: priceOf(it), discount_pct: Number(l.disc) || 0 }; });
   const { error: e2 } = await sb.from("order_lines").insert(lines);
   if (e2) { toast("ההזמנה נשמרה בלי שורות — פנו לברכי"); return; }
   cart = {}; saveCart();
@@ -360,9 +389,9 @@ async function fetchOrders(status) {
 }
 async function orderSums(ids) {
   if (!ids.length) return {};
-  const { data } = await sb.from("order_lines").select("order_id,item_key,packs,units,price").in("order_id", ids);
+  const { data } = await sb.from("order_lines").select("order_id,item_key,packs,units,price,discount_pct").in("order_id", ids);
   const s = {};
-  for (const l of data || []) { const it = itemByKey(l.item_key); s[l.order_id] = (s[l.order_id] || 0) + lineUnits(it, l) * Number(l.price || 0); }
+  for (const l of data || []) { const it = itemByKey(l.item_key); s[l.order_id] = (s[l.order_id] || 0) + lineUnits(it, l) * Number(l.price || 0) * (1 - Number(l.discount_pct || 0) / 100); }
   return s;
 }
 function ordersTable(list, sums) {
@@ -404,25 +433,28 @@ async function showOrder(id) {
       ${o.reject_reason ? `<div style="grid-column:1/-1;color:var(--bad)">סיבת דחייה: ${esc(o.reject_reason)}</div>` : ""}
     </div>
     <h2>שורות</h2>
-    <table id="lt"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">יחידות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th><th class="num">סכום</th></tr></thead><tbody>
-      ${(lines || []).map((l) => { const it = itemByKey(l.item_key); const u = lineUnits(it, l); sum += u * Number(l.price); return `<tr data-l="${l.id}">
+    <table id="lt"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">יחידות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th><th class="num">הנחה %</th><th class="num">סכום</th></tr></thead><tbody>
+      ${(lines || []).map((l) => { const it = itemByKey(l.item_key); const u = lineUnits(it, l); const net = u * Number(l.price) * (1 - Number(l.discount_pct || 0) / 100); sum += net; return `<tr data-l="${l.id}">
         <td>${esc(l.item_name)}<div class="mut">${esc(l.item_key)} · ${esc(it?.barcode || "")}</div></td>
         <td class="num">${canEdit ? `<input data-f="packs" value="${l.packs}" style="width:70px">` : l.packs}</td>
         <td class="num">${canEdit ? `<input data-f="units" value="${l.units}" style="width:70px">` : l.units}</td>
-        <td class="num">${u}</td><td class="num">${money(l.price)}</td><td class="num">${money(u * l.price)}</td></tr>`; }).join("")}
-      <tr><th colspan="5">סה"כ לפני מע"מ</th><th class="num">${money(sum)}</th></tr></tbody></table>
+        <td class="num">${u}</td><td class="num">${money(l.price)}</td>
+        <td class="num">${canEdit && canDiscount() ? `<input data-f="discount_pct" value="${Number(l.discount_pct || 0) || ""}" placeholder="0" style="width:60px">` : (Number(l.discount_pct) ? l.discount_pct + "%" : "")}</td>
+        <td class="num">${money(net)}</td></tr>`; }).join("")}
+      <tr><th colspan="6">סה"כ לפני מע"מ</th><th class="num">${money(sum)}</th></tr></tbody></table>
     <div class="row" style="margin-top:14px" id="acts"></div>`;
   const acts = $("#acts");
   if (canEdit) acts.insertAdjacentHTML("beforeend", `<button id="sv">שמירת כמויות</button>`);
   if (isStaff() && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="pri" id="ap">אישור</button><input id="rr" placeholder="סיבת דחייה" style="max-width:260px"><button class="bad" id="rj">דחייה</button>`);
   if (!isStaff() && o.created_by === me.id && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="bad" id="cn">ביטול ההזמנה</button>`);
   acts.insertAdjacentHTML("beforeend", `<button id="re">הזמנה חוזרת</button><button id="pr">הדפסה</button><span class="grow"></span><a href="${isStaff() ? "#approve" : "#orders"}">חזרה</a>`);
-  $("#re").onclick = () => { for (const l of lines || []) if (itemByKey(l.item_key)) cart[l.item_key] = { packs: l.packs, units: l.units }; saveCart(); updateCartIcon(); toast("השורות הועתקו לסל"); location.hash = "#cart"; };
+  $("#re").onclick = () => { for (const l of lines || []) if (itemByKey(l.item_key)) cart[l.item_key] = { packs: l.packs, units: l.units, disc: Number(l.discount_pct) || 0 }; saveCart(); updateCartIcon(); toast("השורות הועתקו לסל"); location.hash = "#cart"; };
   $("#pr").onclick = () => print();
   if ($("#sv")) $("#sv").onclick = async () => {
     for (const tr of document.querySelectorAll("#lt tr[data-l]")) {
       const packs = Number(tr.querySelector("[data-f=packs]").value) || 0, units = Number(tr.querySelector("[data-f=units]").value) || 0;
-      const { error } = packs || units ? await sb.from("order_lines").update({ packs, units }).eq("id", tr.dataset.l) : await sb.from("order_lines").delete().eq("id", tr.dataset.l);
+      const dEl = tr.querySelector("[data-f=discount_pct]"); const upd = { packs, units }; if (dEl) upd.discount_pct = Math.min(100, Math.max(0, Number(dEl.value) || 0));
+      const { error } = packs || units ? await sb.from("order_lines").update(upd).eq("id", tr.dataset.l) : await sb.from("order_lines").delete().eq("id", tr.dataset.l);
       if (error) return toast("השמירה נכשלה: " + error.message);
     }
     await sb.from("events").insert({ entity: "order", entity_id: String(id), action: "כמויות עודכנו", by_user: me.id }).then(() => {}, () => {});
@@ -445,10 +477,10 @@ async function showExport() {
   if (!list.length) return;
   $("#dl").onclick = async () => {
     const { data: lines } = await sb.from("order_lines").select("*").in("order_id", list.map((o) => o.id)).order("order_id");
-    const rows = [["מס הזמנה", "חשבון לקוח", "שם לקוח", "סוכן", "מפתח פריט", "ברקוד", "שם פריט", "אריזות", "יחידות", "סה\"כ יחידות", "מחיר", "סכום", "הערות"]];
+    const rows = [["מס הזמנה", "חשבון לקוח", "שם לקוח", "סוכן", "מפתח פריט", "ברקוד", "שם פריט", "אריזות", "יחידות", "סה\"כ יחידות", "מחיר", "הנחה %", "סכום", "הערות"]];
     for (const l of lines || []) {
       const o = list.find((x) => x.id === l.order_id); const it = itemByKey(l.item_key); const u = lineUnits(it, l);
-      rows.push([l.order_id, o.customer_account, o.customer_name, o.agent_no ?? "", l.item_key, it?.barcode || "", l.item_name, l.packs, l.units, u, l.price, (u * l.price).toFixed(2), o.notes || ""]);
+      rows.push([l.order_id, o.customer_account, o.customer_name, o.agent_no ?? "", l.item_key, it?.barcode || "", l.item_name, l.packs, l.units, u, l.price, Number(l.discount_pct || 0), (u * l.price * (1 - Number(l.discount_pct || 0) / 100)).toFixed(2), o.notes || ""]);
     }
     const csv = "\ufeff" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));

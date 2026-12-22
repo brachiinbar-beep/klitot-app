@@ -256,3 +256,6 @@ body{background:#e3d3b0!important}
 body{background:#ecdfc2!important}
 body{background:#f4ead4!important}
 body{background:#f9f3e6!important}
+.pcust{padding:10px}
+.pcust select{font-size:14px}
+input.disc{width:64px;text-align:center}
