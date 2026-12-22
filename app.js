@@ -56,12 +56,21 @@ function showLogin(msg = "") {
     <label>סיסמה<input id="lp" type="password" autocomplete="current-password" required></label>
     <button class="pri">כניסה</button>
     <button type="button" class="link" id="forgot">שכחתי סיסמה</button>
+    <div class="signup"><b>לקוח של ענבר?</b> פתחו משתמש לבד: כתבו למעלה את המייל שרשום אצלנו ולחצו <button type="button" class="link" id="signup">פתיחת משתמש ללקוח</button></div>
   </form>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const { error } = await sb.auth.signInWithPassword({ email: $("#le").value.trim(), password: $("#lp").value });
     if (error) return toast("מייל או סיסמה לא נכונים");
     location.reload();
+  };
+  $("#signup").onclick = async () => {
+    const email = $("#le").value.trim();
+    if (!email) { $("#le").focus(); return toast("כתבו קודם את המייל"); }
+    try {
+      const r = await fetch(cfg.url + "/functions/v1/customer-signup", { method: "POST", headers: { "Content-Type": "application/json", apikey: cfg.anonKey, Authorization: "Bearer " + cfg.anonKey }, body: JSON.stringify({ email, redirect: location.origin + location.pathname }) });
+      const j = await r.json(); toast(j.message || j.error || "נשלח");
+    } catch { toast("השליחה נכשלה, נסו שוב"); }
   };
   $("#forgot").onclick = async () => {
     const email = $("#le").value.trim();
