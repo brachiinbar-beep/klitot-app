@@ -48,7 +48,8 @@ async function boot() {
 function showLogin(msg = "") {
   $("#top").hidden = true;
   view.innerHTML = `<form class="login card" id="lf">
-    <h1>כניסה</h1>
+    <img src="logo.png" alt="ענבר" class="loginlogo">
+    <h1>כניסה למערכת ההזמנות</h1>
     ${msg ? `<div class="mut" style="color:var(--bad)">${esc(msg)}</div>` : ""}
     <label>מייל<input id="le" type="email" autocomplete="username" required></label>
     <label>סיסמה<input id="lp" type="password" autocomplete="current-password" required></label>

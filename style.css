@@ -145,3 +145,44 @@ h1,h2,.brand,.hero .hello,.tile .v{font-family:"Bellefair","Frank Ruhl Libre",se
 h1{font-size:32px}
 .hero .hello{font-size:38px}
 .tile .v{font-size:34px}
+
+/* ---- צבעי הלוגו: אדום, צהוב־זהב, ירוק ---- */
+:root{--red:#c8202a;--redDk:#9e1820;--sun:#f2d230;--leaf:#5a9e3a;--acc:#c8202a;--gold:#e0b928;--goldSoft:#fbf1c6;--bg:#fbf8f2;--card:#fff;--line:#ece4d4;--ink:#2b2622}
+body{background:var(--bg) radial-gradient(circle at 0 0,#fdf3d2 0,transparent 40%)}
+header{background:#fff;color:var(--ink);border-bottom:0;box-shadow:0 2px 0 var(--sun),0 4px 0 var(--red),0 8px 18px rgba(0,0,0,.06);padding:6px 18px}
+header .brand img{height:52px;display:block}
+header .who{color:var(--mut)}
+header button,header #logout{background:transparent;color:var(--red);border-color:var(--line)}
+nav a{color:var(--ink);font-weight:500}
+nav a:hover{background:#fdf3d2}
+nav a.on{background:var(--red);color:#fff}
+nav .badge{background:var(--sun);color:#2b2622}
+#cartIcon span{background:var(--red);color:#fff}
+#cartIcon:hover{background:#fdf3d2}
+h1{color:var(--redDk);border-bottom:2px solid var(--goldSoft)}
+h2{color:var(--redDk)}
+.hero{background:linear-gradient(120deg,#b81c25,#8f141b);border:0;border-bottom:4px solid var(--sun);box-shadow:0 8px 20px rgba(160,24,32,.2)}
+.hero .sub{color:#f6d9b0}
+.btn.gold{background:var(--sun);color:#2b2622}
+.btn.gold:hover{background:#f6dc55}
+.btn.ghost{border-color:rgba(255,236,170,.7);color:#fff}
+.tile{border-top:3px solid var(--sun)}
+.tile .v{color:var(--red)}
+.mini .oid{color:var(--red)}
+a.mini:hover{background:#fdf6e0}
+th{background:#fbf1c6;color:#5a4a1e}
+.cats button.on{background:#fdecec;color:var(--redDk)}
+.item.inCart{border-color:var(--leaf);box-shadow:0 0 0 2px #dcefd2}
+button.pri{background:var(--red);border-color:var(--red)}
+button.pri:hover{background:var(--redDk)}
+button.link{color:var(--red)}
+.cartbar{background:linear-gradient(180deg,#b81c25,#8f141b);border:0;border-bottom:3px solid var(--sun)}
+.cartbar button{background:var(--sun);color:#2b2622}
+.qty button{color:var(--red)}
+.fav.on{color:#e0b928}
+a{color:var(--redDk)}
+input:focus,select:focus,textarea:focus{outline:2px solid #fbe7a0;border-color:var(--gold)}
+.st.ok{color:var(--leaf);border-color:var(--leaf)}
+.loginlogo{width:220px;display:block;margin:0 auto 6px}
+.login h1{text-align:center;font-size:24px}
+#foot{border-top:3px solid var(--sun)}
