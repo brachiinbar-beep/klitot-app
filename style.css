@@ -553,21 +553,6 @@ nav a{display:flex!important;align-items:center;gap:8px}
 #cartIcon span{position:absolute;top:-6px;inset-inline-end:-8px;background:var(--c-acc);color:#fff;border-radius:99px;font-size:11px;padding:0 6px;font-weight:700}
 #palBtn,.themebtn{display:inline-grid;place-items:center;color:#e2e8f0}
 #logout{display:inline-flex!important;align-items:center;gap:6px;text-decoration:none!important;color:#cbd5e1!important;border:0!important}
-/* תפריט צד במחשב */
-@media (min-width:1100px){
-  header#top{position:fixed!important;top:0;bottom:0;inset-inline-start:0;width:232px;flex-direction:column!important;align-items:stretch!important;flex-wrap:nowrap!important;gap:6px!important;padding:18px 12px!important;overflow-y:auto;box-shadow:0 0 30px rgba(0,0,0,.18)!important}
-  header#top .brand{align-self:center;margin-bottom:14px}
-  header#top .brand img{height:62px!important}
-  header#top nav{flex-direction:column!important;flex:0 0 auto!important;gap:2px!important;flex-wrap:nowrap!important;overflow:visible!important}
-  header#top nav a{padding:10px 12px!important;border-radius:6px!important;font-size:15px}
-  header#top nav a.on{box-shadow:inset 3px 0 0 #f5c518!important}
-  header#top #palBtn,header#top .themebtn,header#top #cartIcon{order:5}
-  header#top .who{order:9;margin-top:auto;padding-top:14px;border-top:1px solid rgba(255,255,255,.12);display:flex!important;flex-direction:column;gap:8px;font-size:13px}
-  header#top .hbtns{display:flex;gap:8px}
-  body:not(.booting):not(.authbg) main,body:not(.booting):not(.authbg) #foot{margin-inline-start:232px}
-  header#top #cartIcon{align-self:flex-start;padding:8px 12px}
-  header#top #palBtn,header#top .themebtn{align-self:flex-start;margin-inline-start:12px}
-}
 header .who{color:#cbd5e1!important}
 /* שלד טעינה */
 .sk{display:grid;gap:10px;padding:6px 0}
@@ -611,13 +596,33 @@ body.dark .item .row>span:first-child{color:#f1f5f9}
 .gsearch input{width:100%;background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.18)!important;color:#fff!important;border-radius:8px!important;padding:9px 34px 9px 10px!important;font-size:14px}
 .gsearch input::placeholder{color:#94a3b8}
 .gsearch input:focus{outline:2px solid var(--c-acc)!important;background:rgba(255,255,255,.12)!important}
-@media (min-width:1100px){
-  header#top .gsearch{margin:0 0 12px}
-  header#top .hbtns{order:8;margin-top:auto;padding-top:12px;justify-content:center}
-  header#top .who{margin-top:10px!important;flex-direction:row!important;justify-content:space-between;align-items:center}
-  header#top #palBtn,header#top .themebtn,header#top #cartIcon{order:0;align-self:auto;margin:0}
-}
-@media (max-width:1099px){
-  header#top .gsearch{order:4;flex:1 1 100%}
+
+/* פס עליון אופקי מקצועי */
+header#top{display:flex!important;flex-wrap:nowrap!important;align-items:center!important;gap:14px!important;padding:8px 22px!important;min-height:64px}
+header#top .brand img{height:48px!important}
+header#top nav{flex:1 1 auto!important;flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;gap:2px!important}
+header#top nav::-webkit-scrollbar{display:none}
+header#top nav a{white-space:nowrap;padding:8px 11px!important;border-radius:6px!important;font-size:14.5px}
+header#top nav a.on{box-shadow:inset 0 -3px 0 #f5c518!important}
+header#top .gsearch{width:230px;flex:none}
+header#top .who{display:flex!important;align-items:center;gap:10px;white-space:nowrap;font-size:13px}
+@media (max-width:1250px){header#top nav .nl{display:none}header#top nav a{padding:9px!important}}
+@media (max-width:800px){
+  header#top{flex-wrap:wrap!important;padding:8px 10px!important;gap:8px!important}
+  header#top nav .nl{display:inline}
+  header#top nav{order:5;flex:1 1 100%!important}
+  header#top .gsearch{order:4;width:auto;flex:1 1 100%}
   header#top .hbtns{margin-inline-start:auto}
+  header#top .who{display:none!important}
 }
+/* פס עליון בשתי שורות: למעלה לוגו/חיפוש/כפתורים, למטה תפריט */
+header#top{flex-wrap:wrap!important;padding:0 22px!important;row-gap:0!important}
+header#top .brand{padding:8px 0}
+header#top .brand img{height:54px!important}
+header#top .gsearch{margin-inline-start:auto;width:300px}
+header#top nav{order:10;flex:1 1 100%!important;margin:0 -22px;padding:0 16px;background:rgba(0,0,0,.18);border-top:1px solid rgba(255,255,255,.08)}
+header#top nav a{padding:11px 14px!important;border-radius:0!important}
+header#top nav a.on{background:transparent!important;color:#fff!important;box-shadow:inset 0 -3px 0 var(--c-acc)!important}
+header#top nav a:hover{background:rgba(255,255,255,.06)!important}
+@media (max-width:1250px){header#top nav .nl{display:inline}header#top nav a{padding:11px 12px!important}}
+@media (max-width:800px){header#top{padding:0 10px!important}header#top nav{margin:0 -10px;padding:0 6px}header#top .gsearch{width:auto;margin:0 0 8px}header#top .brand img{height:42px!important}}
