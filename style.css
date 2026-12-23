@@ -599,3 +599,25 @@ body.dark .item .row>span:first-child{color:#f1f5f9}
   .dash{grid-template-columns:minmax(0,1fr)!important}
 }
 #cartIcon span[hidden]{display:none!important}#cartIcon span{background:var(--c-acc)!important;color:#fff!important;filter:none!important}#cartIcon{filter:none!important}
+/* כפתורים עליונים בשורה אחת + חיפוש */
+.hbtns{display:flex;gap:8px;align-items:center}
+.hbtns>*{width:40px;height:40px;display:grid!important;place-items:center;border-radius:8px!important;border:1px solid rgba(255,255,255,.18)!important;background:rgba(255,255,255,.06)!important;color:#e2e8f0!important;padding:0!important;margin:0!important;position:relative}
+.hbtns>*:hover{background:rgba(255,255,255,.14)!important}
+.hbtns>[hidden]{display:none!important}
+.hbtns .ico{width:20px;height:20px}
+.hbtns #cartIcon span{top:-6px;inset-inline-end:-6px}
+.gsearch{position:relative;display:flex;align-items:center}
+.gsearch .ico{position:absolute;inset-inline-start:10px;color:#94a3b8;pointer-events:none}
+.gsearch input{width:100%;background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.18)!important;color:#fff!important;border-radius:8px!important;padding:9px 34px 9px 10px!important;font-size:14px}
+.gsearch input::placeholder{color:#94a3b8}
+.gsearch input:focus{outline:2px solid var(--c-acc)!important;background:rgba(255,255,255,.12)!important}
+@media (min-width:1100px){
+  header#top .gsearch{margin:0 0 12px}
+  header#top .hbtns{order:8;margin-top:auto;padding-top:12px;justify-content:center}
+  header#top .who{margin-top:10px!important;flex-direction:row!important;justify-content:space-between;align-items:center}
+  header#top #palBtn,header#top .themebtn,header#top #cartIcon{order:0;align-self:auto;margin:0}
+}
+@media (max-width:1099px){
+  header#top .gsearch{order:4;flex:1 1 100%}
+  header#top .hbtns{margin-inline-start:auto}
+}

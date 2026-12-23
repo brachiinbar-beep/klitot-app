@@ -162,6 +162,7 @@ function buildNav() {
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${ico(h.slice(1))}<span class="nl">${t}</span>${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
   if (isStaff()) { refreshPending(); refreshNotes(); }
   if (me.role === "admin") { $("#palBtn").hidden = false; $("#palBtn").onclick = openPal; }
+  $("#gs").oninput = (e) => { search = e.target.value; if (!location.hash.startsWith("#catalog")) { catFilter = ""; location.hash = "#catalog"; } else { if ($("#q")) $("#q").value = search; renderItems(); } };
   $("#palBtn").innerHTML = ico("palette"); $("#themeBtn").innerHTML = ico(document.body.classList.contains("dark") ? "sun" : "moon");
   $("#cartIcon").insertAdjacentHTML("afterbegin", ico("cart")); [...$("#cartIcon").childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
   $("#logout").innerHTML = ico("logout") + "<span>יציאה</span>";
