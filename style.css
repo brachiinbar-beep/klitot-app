@@ -414,3 +414,14 @@ header[hidden]{display:none!important}
 .note{margin-bottom:10px}
 .note .body{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 #nf{display:grid;gap:10px;margin-bottom:14px}
+/* לוח בקרה – פינות חדות ושעונים */
+.hero,.tile,.dash .card{border-radius:4px!important}
+.tiles{gap:10px}
+.tile{position:relative;display:grid!important;grid-template-columns:1fr 84px;grid-template-rows:auto auto 1fr;column-gap:10px;align-items:start;min-height:104px;padding:14px 16px!important;border:1px solid #cfd8e3!important;border-top:3px solid var(--navy2)!important;counter-reset:g var(--g,0)}
+.tile .t,.tile .v,.tile .s{grid-column:1}
+.tile::before{content:"";grid-column:2;grid-row:1/4;align-self:center;width:84px;height:84px;border-radius:50%;background:radial-gradient(closest-side,#fff 72%,transparent 73%),conic-gradient(from -120deg,var(--red) calc(var(--g,0)*2.4deg),#e2e8f0 0 240deg,transparent 0)}
+.tile::after{content:counter(g) "%" "\A" attr(data-gl);font-size:10.5px;white-space:pre;position:absolute;inset-inline-end:16px;top:50%;width:84px;transform:translateY(-38%);text-align:center;font-size:11px;line-height:1.25;color:var(--mut);font-weight:600}
+.tile:hover{border-top-color:var(--red)!important}
+.tile .v{font-size:34px!important;letter-spacing:-.5px}
+.dash .card{border:1px solid #cfd8e3!important;border-top:3px solid var(--navy2)!important}
+.bars .b i{border-radius:2px 2px 0 0!important}

@@ -202,8 +202,8 @@ async function showHome() {
       <div class="row"><a class="btn gold" href="#catalog">הזמנה חדשה</a>${IS_ANDROID && !IN_APP ? `<a class="btn ghost" href="inbar.apk" download>📲 הורדת האפליקציה</a>` : ""}${lines ? `<a class="btn ghost" href="#cart">לסל (${lines})</a>` : ""}</div>
     </section>
     <div class="tiles" id="tiles">
-      <a class="tile" href="#catalog"><div class="t">פריטים בקטלוג</div><div class="v">${items.length.toLocaleString("he-IL")}</div></a>
-      <a class="tile" href="#cart"><div class="t">בסל עכשיו</div><div class="v">${lines}</div><div class="s">₪${money(sum)}</div></a>
+      <a class="tile" href="#catalog" style="--g:${Math.round(items.filter((i) => imgSet.has(i.item_key)).length / Math.max(1, items.length) * 100)}" data-gl="עם תמונה"><div class="t">פריטים בקטלוג</div><div class="v">${items.length.toLocaleString("he-IL")}</div></a>
+      <a class="tile" href="#cart" style="--g:${Math.min(100, lines * 4)}" data-gl="שורות"><div class="t">בסל עכשיו</div><div class="v">${lines}</div><div class="s">₪${money(sum)}</div></a>
     </div>
     <div class="dash">
       <div class="card wide"><div class="row"><h2 class="grow">הזמנות ב־14 הימים האחרונים</h2><span class="mut" id="sum14"></span></div><div class="bars" id="chart"></div></div>
@@ -221,9 +221,9 @@ async function showHome() {
   const pend = list.filter((o) => o.status === "ממתין לאישור").length;
   const appr = list.filter((o) => o.status === "מאושר").length;
   $("#tiles").insertAdjacentHTML("afterbegin", `
-    <a class="tile" href="${isStaff() ? "#approve" : "#orders"}"><div class="t">ממתינות לאישור</div><div class="v ${pend ? "warnv" : ""}">${pend}</div></a>
-    ${isStaff() ? `<a class="tile" href="#picking"><div class="t">מאושרות, מחכות לליקוט</div><div class="v">${appr}</div></a>` : ""}
-    <a class="tile" href="#orders"><div class="t">הזמנות החודש</div><div class="v">${month.length}</div></a>`);
+    <a class="tile" style="--g:${Math.round(pend / Math.max(1, month.length) * 100)}" data-gl="מהחודש" href="${isStaff() ? "#approve" : "#orders"}"><div class="t">ממתינות לאישור</div><div class="v ${pend ? "warnv" : ""}">${pend}</div></a>
+    ${isStaff() ? `<a class="tile" style="--g:${Math.round(appr / Math.max(1, month.length) * 100)}" data-gl="מהחודש" href="#picking"><div class="t">מאושרות, מחכות לליקוט</div><div class="v">${appr}</div></a>` : ""}
+    <a class="tile" style="--g:${Math.round(month.length / Math.max(1, list.length) * 100)}" data-gl="מכל ההזמנות" href="#orders"><div class="t">הזמנות החודש</div><div class="v">${month.length}</div></a>`);
   const sums = await orderSums(list.slice(0, 6).map((o) => o.id));
   $("#recent").innerHTML = list.length ? list.slice(0, 6).map((o) => `<a class="mini" href="#order/${o.id}"><span class="oid">#${o.id}</span><span class="grow">${esc(o.customer_name)}<span class="mut"> · ${new Date(o.created_at).toLocaleDateString("he-IL")}</span></span><b>₪${money(sums[o.id])}</b><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.status)}</span></a>`).join("")
     : `<div class="mut">עוד אין הזמנות.</div>`;
