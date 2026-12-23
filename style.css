@@ -375,3 +375,4 @@ h2,h3{color:var(--ink)!important}
 .item:hover{border-top-color:var(--red)!important;transform:translateY(-2px);box-shadow:0 10px 24px rgba(15,23,42,.12)!important}
 .item.inCart{border-color:#86efac!important;border-top-color:#16a34a!important;background:linear-gradient(180deg,#fff 0,#f0fdf4 100%)!important}
 .item .n{font-weight:700}
+header[hidden]{display:none!important}
