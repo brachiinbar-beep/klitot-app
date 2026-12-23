@@ -498,3 +498,16 @@ header{background:linear-gradient(135deg,#1a3483 0%,#1d4ed8 100%)!important}
 .hero{background:linear-gradient(135deg,#1a3483 0%,#2563eb 100%)!important}
 body.booting,body.authbg{background:linear-gradient(160deg,#172f78,#1d4ed8)!important}
 .boot .ring span{background:#1a3585!important}
+/* כחול-לילה יפה, טיפה בהיר מהמקור */
+:root{--navy:#14254a;--navy2:#24396b}
+header{background:linear-gradient(135deg,#0f1d3d 0%,#1b3263 100%)!important}
+.hero{background:linear-gradient(135deg,#0f1d3d 0%,#1e3a70 100%)!important}
+body.booting,body.authbg{background:linear-gradient(160deg,#0f1d3d,#1b3263)!important}
+.boot .ring span{background:#13244a!important}
+/* מצב כהה – טיפה פחות חשוך */
+body.dark{--bg:#141f36;--card:#1c2945;--line:#2d3d60;background:#141f36!important}
+body.dark .card,body.dark .item,body.dark .cats,body.dark .pcust,body.dark .sendbox,body.dark .tile,body.dark table,body.dark .login{background:#1c2945!important;border-color:#2d3d60!important}
+body.dark .item{background:linear-gradient(180deg,#203050,#1b2843)!important}
+body.dark th{background:#223254!important}
+body.dark input,body.dark select,body.dark textarea,body.dark .qty input{background:#16223c!important;border-color:#34466c!important}
+body.dark .tile::before{background:radial-gradient(closest-side,#1c2945 72%,transparent 73%),conic-gradient(from -120deg,var(--red) calc(var(--g,0)*2.4deg),#2d3d60 0 240deg,transparent 0)}
