@@ -540,3 +540,7 @@ body:not(.dark) .tile .v{color:var(--c-acc)!important}
 .bars .b i{background:var(--c-bar)!important}.bars .b:last-child i{background:var(--c-acc)!important}.rank .meter i{background:var(--c-bar)!important}
 #pal .brush{padding:3px 7px!important;font-size:14px;background:#f8fafc!important;border:1px solid #cbd5e1!important;border-radius:6px!important}#pal .brush:hover{background:#fff1f2!important}
 main{max-width:none!important;padding:18px 28px!important}@media (min-width:1600px){main{padding:20px 40px!important}}.items{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))!important}
+/* ערכה: כחול-פטרול + כתום שמתאים ללוגו */
+:root{--c-h1:#062c43;--c-h2:#0b4f6c;--c-bg:#e8eff3;--c-card:#ffffff;--c-acc:#f0641e;--c-bar:#0b4f6c;--c-ink:#0a2537}
+nav .badge{background:#f5c518!important;color:#062c43!important}
+.hero .sub{color:#f5c518!important}
