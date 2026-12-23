@@ -588,3 +588,13 @@ th[data-sort=desc]::after{content:" ▼"}
 .item>.row:first-of-type span:first-child,.item .row>span:first-child{font-size:19px;font-weight:800;color:var(--c-ink)}
 body.dark .item .row>span:first-child{color:#f1f5f9}
 .item .n{font-size:15px;line-height:1.35}
+@media (max-width:800px){
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .tile{grid-template-columns:minmax(0,1fr) 58px!important;padding:10px!important;min-height:92px;min-width:0}
+  .tile::before{width:58px!important;height:58px!important}
+  .tile::after{width:58px!important;inset-inline-end:10px!important;font-size:9.5px!important}
+  .tile .v{font-size:26px!important}
+  .tile .t{font-size:13px}
+  .hero{padding:16px!important}
+  .dash{grid-template-columns:minmax(0,1fr)!important}
+}
