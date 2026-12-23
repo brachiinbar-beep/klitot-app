@@ -98,7 +98,7 @@ async function boot() {
 }
 function showLogin(msg = "") {
   $("#top").hidden = true; document.body.classList.remove("booting"); document.body.classList.add("authbg");
-  view.innerHTML = `<img src="logo-dark.png?v=2" alt="עינבר" class="authlogo"><form class="login card" id="lf">
+  view.innerHTML = `<img src="logo-dark.png?v=3" alt="עינבר" class="authlogo"><form class="login card" id="lf">
     <h1>כניסה למערכת ההזמנות</h1>
     ${msg ? `<div class="mut" style="color:var(--bad)">${esc(msg)}</div>` : ""}
     <label>מייל<input id="le" type="email" autocomplete="username" required></label>
