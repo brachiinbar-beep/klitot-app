@@ -316,7 +316,7 @@ input.disc{width:64px;text-align:center}
 }
 
 /* ===== ערכת צבעים א: כחול-לילה ואדום (23.12) ===== */
-:root{--red:#e11d48;--redDk:#be123c;--acc:#e11d48;--accInk:#fff;--ink:#0f172a;--mut:#64748b;--bg:#f8fafc;--card:#fff;--line:#e2e8f0;--gold:#e11d48;--goldSoft:#fff1f2;--sun:#f2c230;--navy:#0f172a;--navy2:#1e293b}
+:root{--red:#e11d48;--redDk:#be123c;--acc:#e11d48;--accInk:#fff;--ink:#1f3150;--mut:#64748b;--bg:#f8fafc;--card:#fff;--line:#e2e8f0;--gold:#e11d48;--goldSoft:#fff1f2;--sun:#f2c230;--navy:#1f3150;--navy2:#2c4266}
 body{background:var(--bg)!important;color:var(--ink)}
 header{background:var(--navy)!important;box-shadow:0 1px 0 rgba(255,255,255,.06),0 6px 20px rgba(15,23,42,.18)!important;border:0!important}
 header .brand{background:#fff;border-radius:10px;padding:3px 8px}
@@ -426,7 +426,7 @@ header[hidden]{display:none!important}
 .dash .card{border:1px solid #cfd8e3!important;border-top:3px solid var(--navy2)!important}
 .bars .b i{border-radius:2px 2px 0 0!important}
 /* לוח בקרה – סגנון נקי, לא קיטשי */
-.dash .card h2{font-size:15px!important;font-weight:700;letter-spacing:.2px;color:#0f172a!important;margin:0 0 10px!important;padding-bottom:10px;border-bottom:1px solid #e2e8f0}
+.dash .card h2{font-size:15px!important;font-weight:700;letter-spacing:.2px;color:#1f3150!important;margin:0 0 10px!important;padding-bottom:10px;border-bottom:1px solid #e2e8f0}
 .dash .card .row h2{border-bottom:0;padding-bottom:0}
 .dash .card>.row{border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:10px}
 .dash a:not(.mini){color:#334155!important;text-decoration:none!important;font-size:13px;font-weight:600}
@@ -436,7 +436,7 @@ header[hidden]{display:none!important}
 .st.ok{background:#dcfce7!important;color:#166534!important}
 .st.bad{background:#ffe4e6!important;color:#9f1239!important}
 .st:not(.wait):not(.ok):not(.bad){background:#e2e8f0;color:#334155}
-.bars .b i{background:#1e293b!important;max-width:26px!important}
+.bars .b i{background:#2c4266!important;max-width:26px!important}
 .bars .b:last-child i{background:var(--red)!important}
 .rank .meter{height:6px!important;border-radius:0!important}
 .rank .meter i{border-radius:0!important}

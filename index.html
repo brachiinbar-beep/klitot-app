@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="עינבר">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Bellefair&family=Heebo:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1798063842">
+<link rel="stylesheet" href="style.css?v=1798063978">
 </head>
 <body class="booting">
 <header id="top" hidden>
@@ -27,18 +27,18 @@
 @property --p{syntax:'<number>';inherits:false;initial-value:0}
 .boot{display:grid;place-items:center;align-content:center;gap:28px;min-height:78vh;text-align:center}
 .boot img{width:min(380px,80vw)}
-.boot .ring{width:150px;height:150px;border-radius:50%;background:conic-gradient(#e11d48 calc(var(--p)*1%),#1e293b 0);display:grid;place-items:center;animation:fill 3.5s cubic-bezier(.2,.7,.3,1) forwards}
-.boot .ring span{width:118px;height:118px;border-radius:50%;background:#0f172a}
+.boot .ring{width:150px;height:150px;border-radius:50%;background:conic-gradient(#e11d48 calc(var(--p)*1%),#2c4266 0);display:grid;place-items:center;animation:fill 3.5s cubic-bezier(.2,.7,.3,1) forwards}
+.boot .ring span{width:118px;height:118px;border-radius:50%;background:#1f3150}
 .boot .bt{font-size:22px;font-weight:700;color:#e2e8f0}
-body.booting,body.authbg{background:#0f172a!important}body.booting #foot,body.authbg #foot{color:#64748b!important;border-color:#1e293b!important}
+body.booting,body.authbg{background:#1f3150!important}body.booting #foot,body.authbg #foot{color:#64748b!important;border-color:#2c4266!important}
 @keyframes fill{to{--p:95}}
 </style>
 
 <footer id="foot">ענבר שיווק והפצה בע"מ · י.ל. ענבר חמישה כוכבים בע"מ<div class="credit">עיצוב ואפיון: ברכי ז. 2027</div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=1798063842"></script>
-<script type="module" src="app.js?v=1798063842"></script>
+<script src="config.js?v=1798063978"></script>
+<script type="module" src="app.js?v=1798063978"></script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 </body>
 </html>
