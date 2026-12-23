@@ -458,4 +458,37 @@ header .brand img{height:46px!important}
 header .brand img{height:56px!important}
 .authlogo{display:block;width:min(360px,80vw);margin:8vh auto 18px}
 body.authbg .login{margin-top:0!important;border:0!important;box-shadow:0 20px 50px rgba(0,0,0,.35)!important}
-:root{color-scheme:light only}
+:root{color-scheme:light}
+/* כחול מקצועי עם ברק */
+:root{--navy:#17306b;--navy2:#2b4a8f;--ink:#152238}
+header{background:linear-gradient(135deg,#132a5e 0%,#1d3f86 100%)!important}
+.hero{background:linear-gradient(135deg,#132a5e 0%,#22489a 100%)!important}
+body.booting,body.authbg{background:linear-gradient(160deg,#10224d,#1d3f86)!important}
+.boot .ring span{background:#142b60!important}
+.themebtn{background:transparent!important;border:1px solid rgba(255,255,255,.25)!important;border-radius:8px!important;padding:5px 9px!important;font-size:16px;line-height:1;cursor:pointer}
+.themebtn:hover{background:rgba(255,255,255,.1)!important}
+/* מצב כהה */
+body.dark{--bg:#0b1324;--card:#121c33;--line:#22304d;--ink:#e2e8f0;--mut:#94a3b8;--goldSoft:#3a1220;color-scheme:dark;background:#0b1324!important;color:#e2e8f0}
+body.dark .card,body.dark .item,body.dark .cats,body.dark .pcust,body.dark .sendbox,body.dark .tile,body.dark table,body.dark .login{background:#121c33!important;border-color:#22304d!important;color:#e2e8f0}
+body.dark .item{background:linear-gradient(180deg,#152040,#111a30)!important}
+body.dark .item .pic{background:#f8fafc!important}
+body.dark th{background:#18243f!important;color:#cbd5e1!important}
+body.dark td{border-color:#1e2a45!important}
+body.dark tbody tr:hover td{background:#16213b}
+body.dark h1,body.dark h2,body.dark h3,body.dark .dash .card h2,body.dark .item .n,body.dark .tile .v{color:#f1f5f9!important}
+body.dark .tile::before{background:radial-gradient(closest-side,#121c33 72%,transparent 73%),conic-gradient(from -120deg,var(--red) calc(var(--g,0)*2.4deg),#22304d 0 240deg,transparent 0)}
+body.dark input,body.dark select,body.dark textarea,body.dark .qty input{background:#0e1730!important;color:#e2e8f0!important;border-color:#2a3a5c!important}
+body.dark button:not(.pri):not(.themebtn){background:#16213b;color:#e2e8f0;border-color:#2a3a5c}
+body.dark .qty button{background:#16213b!important}
+body.dark .gtog{background:#0e1730!important}
+body.dark .gtog button.on,body.dark .cats button.on{background:#3a1220!important;color:#fda4af!important}
+body.dark .cats button{color:#cbd5e1}
+body.dark .mini{border-color:#22304d!important}
+body.dark .dash .card h2,body.dark .dash .card>.row{border-color:#22304d!important}
+body.dark .rank .meter{background:#22304d!important}
+body.dark .bars .b i{background:#3b5bb0!important}
+body.dark .bars{border-color:#22304d}
+body.dark .dash a:not(.mini){color:#cbd5e1!important}
+body.dark #foot{border-color:#22304d!important}
+body.dark .item.inCart{background:linear-gradient(180deg,#123024,#0f2a20)!important}
+@media (max-width:800px){body.dark .cats button{background:#121c33!important;border-color:#22304d!important}}

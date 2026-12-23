@@ -129,6 +129,8 @@ function showLogin(msg = "") {
     toast(error ? "השליחה נכשלה, נסו שוב מאוחר יותר" : "נשלח מייל לאיפוס סיסמה");
   };
 }
+$("#themeBtn").onclick = () => { const d = document.body.classList.toggle("dark"); try { localStorage.setItem("theme", d ? "dark" : "light"); } catch {} $("#themeBtn").textContent = d ? "☀️" : "🌙"; };
+if (document.body.classList.contains("dark")) $("#themeBtn").textContent = "☀️";
 $("#logout").onclick = async () => { await sb.auth.signOut(); location.hash = ""; location.reload(); };
 
 /* ---------- data ---------- */
