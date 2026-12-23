@@ -492,3 +492,9 @@ body.dark .dash a:not(.mini){color:#cbd5e1!important}
 body.dark #foot{border-color:#22304d!important}
 body.dark .item.inCart{background:linear-gradient(180deg,#123024,#0f2a20)!important}
 @media (max-width:800px){body.dark .cats button{background:#121c33!important;border-color:#22304d!important}}
+/* כחול רויאל חי */
+:root{--navy:#1e3a8a;--navy2:#2547b8}
+header{background:linear-gradient(135deg,#1a3483 0%,#1d4ed8 100%)!important}
+.hero{background:linear-gradient(135deg,#1a3483 0%,#2563eb 100%)!important}
+body.booting,body.authbg{background:linear-gradient(160deg,#172f78,#1d4ed8)!important}
+.boot .ring span{background:#1a3585!important}
