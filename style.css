@@ -443,3 +443,16 @@ header[hidden]{display:none!important}
 .mini{border-radius:0!important}
 .mini .oid{color:#64748b!important;font-weight:600}
 nav .badge{border-radius:3px!important}
+/* לוגו בלי מסגרת לבנה */
+header .brand{background:transparent!important;padding:0!important;box-shadow:none!important}
+header .brand img{height:46px!important}
+/* סטטוסים – נקודה צבעונית + טקסט */
+.st{background:transparent!important;border:0!important;padding:2px 0!important;font-weight:600;display:inline-flex!important;align-items:center;gap:6px;color:#334155!important}
+.st::before{content:"";width:9px;height:9px;border-radius:50%;background:#94a3b8;box-shadow:0 0 0 3px rgba(148,163,184,.18)}
+.st.wait{color:#b45309!important}.st.wait::before{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.2)}
+.st.ok{color:#1d4ed8!important}.st.ok::before{background:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.2)}
+.st.bad{color:#be123c!important}.st.bad::before{background:#e11d48;box-shadow:0 0 0 3px rgba(225,29,72,.18)}
+.st.done{color:#15803d!important}.st.done::before{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.2)}
+.st.pick{color:#6d28d9!important}.st.pick::before{background:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.2)}
+.st.wait,.st.ok,.st.bad,.st.done,.st.pick{background:transparent!important}
+header .brand img{height:56px!important}

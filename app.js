@@ -8,7 +8,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const money = (n) => (Number(n) || 0).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const view = $("#view");
 const ROLE_HE = { admin: "מנהלת", approver: "מאשר", agent: "סוכן", customer: "לקוח", uploader: "מעלה מסמכים", picker: "מלקט", connector: "חיבור לחשבשבת" };
-const STATUS_CLASS = { "ממתין לאישור": "wait", "מאושר": "ok", "בליקוט": "wait", "לוקט": "wait", "אושר לחשבונית": "ok", "יוצא לחשבשבת": "ok", "נקלט": "ok", "נדחה": "bad", "בוטל": "bad" };
+const STATUS_CLASS = { "ממתין לאישור": "wait", "מאושר": "ok", "בליקוט": "pick", "לוקט": "pick", "אושר לחשבונית": "ok", "יוצא לחשבשבת": "done", "נקלט": "done", "נדחה": "bad", "בוטל": "" };
 
 let me = null;          // { id, email, role, full_name, agent_no, customer_account }
 let items = [];         // catalog
