@@ -352,3 +352,20 @@ body{background:#e6ebf2!important}
 .item .pic{background:#f1f5f9!important}
 .item{border-color:#d8e0ea!important}
 #cartbar button,.cartbar button{background:var(--red)!important;color:#fff!important;border-color:var(--red)!important}
+/* ערכה א בכל הלשוניות */
+table{background:#fff!important;border:1px solid var(--line)!important;border-radius:14px!important}
+th{background:#f1f5f9!important;color:#334155!important;font-weight:600}
+td{border-color:#edf1f6!important}
+tbody tr:hover td{background:#f8fafc}
+#foot{border-top:1px solid #cbd5e1!important}
+nav .badge{background:var(--red)!important;color:#fff!important}
+.bars .b i{background:linear-gradient(180deg,#fb7185,#e11d48)!important}
+.rank i,.rank .bar,.rank span i{background:var(--navy)!important}
+.st{background:#fff}
+.st.wait{color:#b45309!important;border-color:#fcd34d!important;background:#fffbeb!important}
+.st.ok{color:#15803d!important;border-color:#86efac!important;background:#f0fdf4!important}
+.st.bad{color:#be123c!important;border-color:#fda4af!important;background:#fff1f2!important}
+h2,h3{color:var(--ink)!important}
+.login{background:#fff}
+.rank .meter{background:#eef2f7!important}
+.rank .meter i{background:var(--navy2)!important}
