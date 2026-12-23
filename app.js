@@ -23,6 +23,7 @@ const groupOf = (i) => (groupBy === "cat" ? (i.category || "שונות") : (i.so
 let imgSet = new Set();
 let priceCust = (() => { try { return localStorage.getItem("priceCust") || ""; } catch { return ""; } })();
 let custPrices = {};
+let priceSeq = 0;
 let recentKeys = [];
 const RECENT = "🕘 הזמנתי לאחרונה";
 async function loadRecent() {
@@ -33,11 +34,17 @@ async function loadRecent() {
   for (const o of os) for (const l of (ls || []).filter((x) => x.order_id === o.id)) if (!seen.has(l.item_key)) { seen.add(l.item_key); recentKeys.push(l.item_key); }
 }
 const canDiscount = () => me && me.role !== "customer";
+// לקוח עם כמה סניפים (חשבונות) בוחר סניף; לקוח עם חשבון אחד לא רואה בחירה
+const hasBranches = () => me.role === "customer" && customers.length > 1;
+const picksCustomer = () => me.role !== "customer" || hasBranches();
 async function loadCustPrices() {
+  if (hasBranches() && !customers.some((c) => c.account === priceCust)) priceCust = "";
+  const acc = picksCustomer() ? priceCust : me.customer_account;
+  const seq = ++priceSeq;
   custPrices = {};
-  const acc = me.role === "customer" ? me.customer_account : priceCust;
   if (!acc) return;
   const { data } = await sb.from("customer_prices").select("item_key,price").eq("customer_account", acc).limit(5000);
+  if (seq !== priceSeq) return; // בינתיים נבחר סניף אחר
   for (const r of data || []) custPrices[r.item_key] = Number(r.price);
 }
 const priceOf = (it) => (it && custPrices[it.item_key] != null ? custPrices[it.item_key] : Number(it?.price || 0));
@@ -74,6 +81,7 @@ async function boot() {
   if (NEED_PW) { history.replaceState(null, "", location.pathname + "#reset"); }
   $("#who").textContent = `${me.full_name} · ${ROLE_HE[me.role] || ""}`;
   await loadData();
+  await loadCustPrices(); // אחרי שרשימת הסניפים ידועה
   buildNav();
   addEventListener("hashchange", route);
   addEventListener("keydown", (e) => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); if (location.hash !== "#catalog") location.hash = "#catalog"; setTimeout(() => $("#q")?.focus(), 50); } });
@@ -129,7 +137,7 @@ async function loadAll(table, cols, filter) {
   return out;
 }
 async function loadData() {
-  setTimeout(() => { loadCustPrices(); loadRecent(); }, 0);
+  setTimeout(loadRecent, 0);
   try { imgSet = new Set(await (await fetch("img/list.json")).json()); } catch {}
   items = await loadAll("items", "item_key,name,barcode,sort_code,sort_name,pack_qty,price,image_url,category", (q) => q.eq("active", true).order("sort_name").order("name"));
   customers = await loadAll("customers", "account,name,agent_no,address,city,phone,region", (q) => q.eq("active", true).order("name"));
@@ -253,7 +261,7 @@ function showCatalog() {
       <select id="sortBy" style="max-width:170px"><option value="name">מיון: שם</option><option value="pa">מחיר: מהזול</option><option value="pd">מחיר: מהיקר</option><option value="cart">בסל קודם</option></select></div>
     <div class="mut" id="cnt" style="margin:-6px 0 10px"></div>
     <div class="cat">
-      <div class="side">${me.role === "customer" ? "" : `<div class="card pcust"><label>מחירון של לקוח<select id="pc"><option value="">מחירון כללי</option>${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label></div>`}<div id="cartbar"></div><div class="cats card">
+      <div class="side">${!picksCustomer() ? "" : `<div class="card pcust"><label>${hasBranches() ? "סניף" : "מחירון של לקוח"}<select id="pc"><option value="">${hasBranches() ? "בחרו סניף…" : "מחירון כללי"}</option>${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}${hasBranches() && c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label></div>`}<div id="cartbar"></div><div class="cats card">
         <div class="gtog"><button data-g="cat" class="${groupBy === "cat" ? "on" : ""}">לפי קטגוריה</button><button data-g="co" class="${groupBy === "co" ? "on" : ""}">לפי חברה</button></div>
         <button data-c="" class="${catFilter ? "" : "on"}"><span>הכל</span><span class="c mut">${items.length}</span></button>
         ${recentKeys.length ? `<button data-c="${RECENT}" class="${catFilter === RECENT ? "on" : ""}"><span>${RECENT}</span><span class="c mut">${recentKeys.length}</span></button>` : ""}
@@ -335,7 +343,7 @@ function renderCartBar() {
 function showCart() {
   const entries = Object.entries(cart).filter(([k]) => itemByKey(k));
   const { sum } = cartTotals();
-  const custSel = me.role === "customer" ? "" : `<label>לקוח<select id="cust"><option value="">בחירת לקוח…</option>
+  const custSel = !picksCustomer() ? "" : `<label>${hasBranches() ? "סניף" : "לקוח"}<select id="cust"><option value="">${hasBranches() ? "בחרו סניף…" : "בחירת לקוח…"}</option>
       ${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label>`;
   view.innerHTML = `<h1>סל הזמנה</h1>
     ${entries.length ? `<div class="cartlay">
@@ -361,7 +369,13 @@ function showCart() {
   view.onchange = async (e) => {
     const d = e.target.closest("input[data-disc]");
     if (d) { const v = Math.min(100, Math.max(0, Number(d.value.replace(/[^\d.]/g, "")) || 0)); cart[d.dataset.disc].disc = v; saveCart(); showCart(); return; }
-    if (e.target.id === "cust") { priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {} await loadCustPrices(); showCart(); }
+    if (e.target.id === "cust") {
+      priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {}
+      $("#send").disabled = true; // לא שולחים לפני שהמחירון החדש נטען
+      await loadCustPrices(); if ($("#cust")?.value !== priceCust) return; // עברו מסך או בחרו שוב
+      const dd = $("#dd").value, notes = $("#notes").value;
+      showCart(); $("#dd").value = dd; $("#notes").value = notes;
+    }
   };
   $("#clr").onclick = () => { if (confirmTwice($("#clr"))) { cart = {}; saveCart(); showCart(); } };
   $("#send").onclick = sendOrder;
@@ -369,8 +383,8 @@ function showCart() {
 function confirmTwice(btn) { if (btn.dataset.sure) return true; btn.dataset.sure = "1"; btn.textContent = "ללחוץ שוב לאישור"; return false; }
 async function sendOrder() {
   const btn = $("#send");
-  let acc = me.role === "customer" ? me.customer_account : $("#cust").value;
-  if (!acc) return toast("צריך לבחור לקוח");
+  let acc = picksCustomer() ? $("#cust").value : me.customer_account;
+  if (!acc) return toast(hasBranches() ? "צריך לבחור סניף" : "צריך לבחור לקוח");
   const c = customers.find((x) => x.account === acc);
   const agent_no = me.role === "agent" ? me.agent_no : (c?.agent_no ?? null);
   btn.disabled = true; btn.textContent = "שולח…";
