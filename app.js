@@ -241,7 +241,7 @@ async function showHome() {
     $("#topc").innerHTML = top.length ? top.map(([k, v]) => `<div class="rank"><span class="lbl">${esc(k)}</span><span class="meter"><i style="width:${(v / tmx) * 100}%"></i></span><b>${v} יח'</b></div>`).join("") : `<div class="mut">עוד אין הזמנות</div>`;
   }
 }
-const PALETTE = ["#1e4d3b", "#8a6a2f", "#5b4a7a", "#2f5f7a", "#7a3b3b", "#4f6b3a", "#6b4f2f", "#3b5a5a"];
+const PALETTE = ["#1e293b", "#334155", "#be123c", "#0f766e", "#475569", "#9f1239", "#1e3a8a", "#3f3f46"];
 function thumb(i, size = 56) {
   const src = i.image_url || (imgSet.has(i.item_key) ? `img/${encodeURIComponent(i.item_key)}.jpg` : "");
   if (src) return `<img class="thumb" src="${esc(src)}" alt="" loading="lazy" style="width:${size}px;height:${size}px">`;
