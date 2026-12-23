@@ -87,6 +87,7 @@ async function boot() {
   hasDocs = !!(await sb.from("customer_balances").select("account").limit(1)).data?.length;
   await loadCustPrices(); // אחרי שרשימת הסניפים ידועה
   buildNav();
+  if (!NEED_PW && !/^#(order|pick|doc)\//.test(location.hash)) history.replaceState(null, "", location.pathname + "#home"); // כניסה תמיד לראשי
   addEventListener("hashchange", route);
   addEventListener("keydown", (e) => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); if (location.hash !== "#catalog") location.hash = "#catalog"; setTimeout(() => $("#q")?.focus(), 50); } });
   route();
