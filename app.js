@@ -129,8 +129,7 @@ function showLogin(msg = "") {
     toast(error ? "השליחה נכשלה, נסו שוב מאוחר יותר" : "נשלח מייל לאיפוס סיסמה");
   };
 }
-$("#themeBtn").onclick = () => { const d = document.body.classList.toggle("dark"); try { localStorage.setItem("theme", d ? "dark" : "light"); } catch {} $("#themeBtn").textContent = d ? "☀️" : "🌙"; };
-if (document.body.classList.contains("dark")) $("#themeBtn").textContent = "☀️";
+$("#themeBtn").onclick = () => { const d = document.body.classList.toggle("dark"); try { localStorage.setItem("theme", d ? "dark" : "light"); } catch {} $("#themeBtn").innerHTML = ico(d ? "sun" : "moon"); };
 $("#logout").onclick = async () => { await sb.auth.signOut(); location.hash = ""; location.reload(); };
 
 /* ---------- data ---------- */
@@ -160,9 +159,12 @@ function buildNav() {
   if (me.role === "agent" || isStaff()) links.push(["#notes", isStaff() ? "הערות סוכנים" : "הערות למשרד"]);
   if (isStaff()) links.push(["#approve", "לאישור"], ["#picking", "ליקוט"], ["#invoices", "אישור חשבוניות"]);
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
-  $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${t}${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
+  $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${ico(h.slice(1))}<span class="nl">${t}</span>${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
   if (isStaff()) { refreshPending(); refreshNotes(); }
   if (me.role === "admin") { $("#palBtn").hidden = false; $("#palBtn").onclick = openPal; }
+  $("#palBtn").innerHTML = ico("palette"); $("#themeBtn").innerHTML = ico(document.body.classList.contains("dark") ? "sun" : "moon");
+  $("#cartIcon").insertAdjacentHTML("afterbegin", ico("cart")); $("#cartIcon").childNodes.forEach((n) => { if (n.nodeType === 3) n.remove(); });
+  $("#logout").innerHTML = ico("logout") + "<span>יציאה</span>";
   updateCartIcon();
 }
 function updateCartIcon() {
@@ -215,8 +217,8 @@ async function showHome() {
     <div class="dash">
       <div class="card wide"><div class="row"><h2 class="grow">הזמנות ב־14 הימים האחרונים</h2><span class="mut" id="sum14"></span></div><div class="bars" id="chart"></div></div>
       <div class="card"><h2>לפי סטטוס</h2><div id="bystat" class="grow"></div></div>
-      <div class="card"><div class="row"><h2 class="grow">הזמנות אחרונות</h2><a href="#orders">לכל ההזמנות</a></div><div id="recent" class="mut">טוען…</div></div>
-      <div class="card"><h2>${isStaff() ? "לקוחות מובילים החודש" : "הפריטים שהזמנתי הכי הרבה"}</h2><div id="topc" class="mut">טוען…</div></div>
+      <div class="card"><div class="row"><h2 class="grow">הזמנות אחרונות</h2><a href="#orders">לכל ההזמנות</a></div><div id="recent" class="mut"><div class="sk"><i></i><i></i><i></i><i></i></div></div></div>
+      <div class="card"><h2>${isStaff() ? "לקוחות מובילים החודש" : "הפריטים שהזמנתי הכי הרבה"}</h2><div id="topc" class="mut"><div class="sk"><i></i><i></i><i></i><i></i></div></div></div>
       <div class="card"><div class="row"><h2 class="grow">${FAV}</h2><a href="#catalog" id="toFav">לקטלוג</a></div><div id="favl"></div></div>
     </div>`;
   $("#toFav").onclick = () => { catFilter = FAV; };
@@ -225,12 +227,14 @@ async function showHome() {
     : `<div class="mut">סמנו ☆ על פריטים בקטלוג כדי למצוא אותם מהר.</div>`;
   const list = await fetchOrders("");
   const month = list.filter((o) => new Date(o.created_at).getMonth() === new Date().getMonth());
+  const pm = new Date(); pm.setDate(1); pm.setMonth(pm.getMonth() - 1);
+  const prevM = list.filter((o) => { const t = new Date(o.created_at); return t.getMonth() === pm.getMonth() && t.getFullYear() === pm.getFullYear(); }).length;
   const pend = list.filter((o) => o.status === "ממתין לאישור").length;
   const appr = list.filter((o) => o.status === "מאושר").length;
   $("#tiles").insertAdjacentHTML("afterbegin", `
     <a class="tile" style="--g:${Math.round(pend / Math.max(1, month.length) * 100)}" data-gl="מהחודש" href="${isStaff() ? "#approve" : "#orders"}"><div class="t">ממתינות לאישור</div><div class="v ${pend ? "warnv" : ""}">${pend}</div></a>
     ${isStaff() ? `<a class="tile" style="--g:${Math.round(appr / Math.max(1, month.length) * 100)}" data-gl="מהחודש" href="#picking"><div class="t">מאושרות, מחכות לליקוט</div><div class="v">${appr}</div></a>` : ""}
-    <a class="tile" style="--g:${Math.round(month.length / Math.max(1, list.length) * 100)}" data-gl="מכל ההזמנות" href="#orders"><div class="t">הזמנות החודש</div><div class="v">${month.length}</div></a>`);
+    <a class="tile" style="--g:${Math.round(month.length / Math.max(1, list.length) * 100)}" data-gl="מכל ההזמנות" href="#orders"><div class="t">הזמנות החודש</div><div class="v">${month.length}</div>${trendHtml(month.length, prevM)}</a>`);
   const sums = await orderSums(list.slice(0, 6).map((o) => o.id));
   $("#recent").innerHTML = list.length ? list.slice(0, 6).map((o) => `<a class="mini" href="#order/${o.id}"><span class="oid">#${o.id}</span><span class="grow">${esc(o.customer_name)}<span class="mut"> · ${new Date(o.created_at).toLocaleDateString("he-IL")}</span></span><b>₪${money(sums[o.id])}</b><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.status)}</span></a>`).join("")
     : `<div class="mut">עוד אין הזמנות.</div>`;
@@ -265,6 +269,36 @@ function thumb(i, size = 56) {
   return `<span class="thumb ph" style="width:${size}px;height:${size}px;background:${PALETTE[h % PALETTE.length]};font-size:${Math.round(size / 2.6)}px">${esc(b.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2))}</span>`;
 }
 
+
+
+const trendHtml = (cur, prev) => { if (!prev) return `<div class="trend">חודש קודם: 0</div>`; const d = Math.round((cur - prev) / prev * 100); return `<div class="trend ${d >= 0 ? "up" : "down"}">${d >= 0 ? "▲" : "▼"} ${Math.abs(d)}% מהחודש שעבר</div>`; };
+/* מיון טבלאות בלחיצה על כותרת */
+document.addEventListener("click", (e) => {
+  const th = e.target.closest("th"); if (!th || th.closest("#pal")) return;
+  const tb = th.closest("table")?.tBodies[0]; if (!tb) return;
+  const i = [...th.parentNode.children].indexOf(th), asc = th.dataset.sort !== "asc";
+  th.parentNode.querySelectorAll("th").forEach((x) => delete x.dataset.sort); th.dataset.sort = asc ? "asc" : "desc";
+  const val = (tr) => { const c = tr.children[i]; const t = (c?.querySelector("input")?.value ?? c?.textContent ?? "").trim(); const n = Number(t.replace(/[₪,%\s]/g, "")); return t !== "" && !isNaN(n) ? n : t; };
+  [...tb.rows].sort((a, b) => { const x = val(a), y = val(b); const r = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "he"); return asc ? r : -r; }).forEach((r) => tb.appendChild(r));
+});
+/* אייקונים */
+const ICO = {
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  catalog: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  orders: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+  docs: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  notes: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  approve: '<path d="M20 6L9 17l-5-5"/>',
+  picking: '<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/>',
+  invoices: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.5.7 4 2.8 4 6"/>',
+  cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h12l2-8H6.2"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+};
+const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO[n] || ""}</svg>`;
 
 /* ---------- עורך צבעים (מנהלת) ---------- */
 const PAL_FIELDS = [["--c-h1", "כותרת – צד א"], ["--c-h2", "כותרת – צד ב"], ["--c-bg", "רקע הדף"], ["--c-card", "רקע כרטיסים"], ["--c-acc", "צבע הדגשה (כפתורים)"], ["--c-bar", "פס עליון בכרטיסים"], ["--c-ink", "צבע טקסט"]];
@@ -493,20 +527,20 @@ function ordersTable(list, sums) {
 }
 async function showOrders() {
   view.innerHTML = `<div class="row"><h1 class="grow">${isStaff() ? "כל ההזמנות" : "ההזמנות שלי"}</h1>
-    <select id="sf" style="max-width:200px"><option value="">כל הסטטוסים</option>${Object.keys(STATUS_CLASS).map((s) => `<option>${s}</option>`).join("")}</select></div><div id="ol">טוען…</div>`;
+    <select id="sf" style="max-width:200px"><option value="">כל הסטטוסים</option>${Object.keys(STATUS_CLASS).map((s) => `<option>${s}</option>`).join("")}</select></div><div id="ol"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
   const load = async () => { const list = await fetchOrders($("#sf").value); $("#ol").innerHTML = ordersTable(list, await orderSums(list.map((o) => o.id))); };
   $("#sf").onchange = load; view.onclick = (e) => { const r = e.target.closest("tr[data-o]"); if (r) location.hash = `#order/${r.dataset.o}`; };
   load();
 }
 async function showApprove() {
   if (!isStaff()) return showCatalog();
-  view.innerHTML = `<h1>הזמנות שממתינות לאישור</h1><div id="ol">טוען…</div>`;
+  view.innerHTML = `<h1>הזמנות שממתינות לאישור</h1><div id="ol"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
   const list = await fetchOrders("ממתין לאישור");
   $("#ol").innerHTML = ordersTable(list, await orderSums(list.map((o) => o.id)));
   view.onclick = (e) => { const r = e.target.closest("tr[data-o]"); if (r) location.hash = `#order/${r.dataset.o}`; };
 }
 async function showOrder(id) {
-  view.innerHTML = "טוען…";
+  view.innerHTML = `<div class="sk"><i></i><i></i><i></i><i></i></div>`;
   const { data: o } = await sb.from("orders").select("*").eq("id", id).single();
   if (!o) { view.innerHTML = `<div class="empty">ההזמנה לא נמצאה</div>`; return; }
   const { data: lines } = await sb.from("order_lines").select("*").eq("order_id", id).order("id");
@@ -594,7 +628,7 @@ async function ordersIn(statuses) {
 }
 async function showPicking() {
   if (!canPick()) return showHome();
-  view.innerHTML = `<div class="row"><h1 class="grow">ליקוט</h1><button id="rf">רענון</button></div><div id="pl">טוען…</div>`;
+  view.innerHTML = `<div class="row"><h1 class="grow">ליקוט</h1><button id="rf">רענון</button></div><div id="pl"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
   $("#rf").onclick = showPicking;
   try {
     const list = await ordersIn(["מאושר", "בליקוט"]);
@@ -609,7 +643,7 @@ async function showPicking() {
 }
 async function showPick(id) {
   if (!canPick()) return showHome();
-  view.innerHTML = "טוען…"; view.onclick = null; view.onchange = null;
+  view.innerHTML = `<div class="sk"><i></i><i></i><i></i><i></i></div>`; view.onclick = null; view.onchange = null;
   const { data: o } = await sb.from("orders").select("*").eq("id", id).single();
   if (!o) { view.innerHTML = `<div class="empty">ההזמנה לא נמצאה</div>`; return; }
   let lines; try { lines = await linesOf([id]); } catch (e) { return rpcErr(e); }
@@ -666,7 +700,7 @@ async function showPick(id) {
 /* ---------- invoice approval + transfer to Hashavshevet ---------- */
 async function showInvoices() {
   if (!isStaff()) return showHome();
-  view.innerHTML = `<div class="row"><h1 class="grow">אישור חשבוניות</h1><button id="rf">רענון</button></div>${canInvoice() ? "" : `<p class="mut">צפייה בלבד. רק מי שמוגדר כמאשר חשבוניות יכול לאשר.</p>`}<div id="il">טוען…</div>`;
+  view.innerHTML = `<div class="row"><h1 class="grow">אישור חשבוניות</h1><button id="rf">רענון</button></div>${canInvoice() ? "" : `<p class="mut">צפייה בלבד. רק מי שמוגדר כמאשר חשבוניות יכול לאשר.</p>`}<div id="il"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
   view.onclick = null; view.onchange = null; $("#rf").onclick = showInvoices;
   let list, lines;
   try { list = await ordersIn(["לוקט", "אושר לחשבונית", "יוצא לחשבשבת"]); lines = await linesOf(list.map((o) => o.id)); }
@@ -730,7 +764,7 @@ async function showDocs() {
 }
 async function loadDocs() {
   const acc = docCust, box = $("#dl"); if (!acc) { box.innerHTML = ""; return; }
-  box.innerHTML = "טוען…";
+  box.innerHTML = `<div class="sk"><i></i><i></i><i></i><i></i></div>`;
   const [b, d] = await Promise.all([
     sb.from("customer_balances").select("*").eq("account", acc),
     sb.from("customer_docs").select("id,kind,doc_no,doc_date,total").eq("account", acc).order("doc_date", { ascending: false }).order("id", { ascending: false }).limit(500)]);
@@ -741,7 +775,7 @@ async function loadDocs() {
     ${d.data.length ? d.data.map((x) => `<a class="pickrow" href="#doc/${x.id}"><span class="grow"><b>${KIND_HE[x.kind]} ${esc(x.doc_no)}</b><span class="mut">${dmy(x.doc_date)}</span></span><b class="${x.kind === "credit" ? "cr" : ""}" dir="ltr">${x.kind === "credit" ? "-" : ""}₪${money(x.total)}</b><span>←</span></a>`).join("") : `<div class="empty">אין חשבוניות להצגה</div>`}`;
 }
 async function showDoc(id) {
-  view.onclick = null; view.onchange = null; view.oninput = null; view.innerHTML = "טוען…";
+  view.onclick = null; view.onchange = null; view.oninput = null; view.innerHTML = `<div class="sk"><i></i><i></i><i></i><i></i></div>`;
   const { data: d } = await sb.from("customer_docs").select("*").eq("id", id).single();
   if (!d) { view.innerHTML = `<div class="empty">המסמך לא נמצא</div>`; return; }
   const c = customers.find((x) => x.account === d.account) || { account: d.account, name: "" };
@@ -826,7 +860,7 @@ async function showNotes() {
   if (me.role !== "agent" && !isStaff()) return showHome();
   view.onclick = null; view.onchange = null; view.oninput = null;
   view.innerHTML = `<h1>${isStaff() ? "הערות מהסוכנים" : "הערות למשרד"}</h1>
-    ${me.role === "agent" ? `<form class="card" id="nf"><label>לקוח (לא חובה)<select id="na"><option value="">הערה כללית</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label><label>מה לכתוב למשרד<textarea id="nb" rows="3" maxlength="1000" required></textarea></label><button class="pri">שליחה למשרד</button></form>` : ""}<div id="nl">טוען…</div>`;
+    ${me.role === "agent" ? `<form class="card" id="nf"><label>לקוח (לא חובה)<select id="na"><option value="">הערה כללית</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label><label>מה לכתוב למשרד<textarea id="nb" rows="3" maxlength="1000" required></textarea></label><button class="pri">שליחה למשרד</button></form>` : ""}<div id="nl"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
   if ($("#nf")) $("#nf").onsubmit = async (e) => {
     e.preventDefault(); const body = $("#nb").value.trim(); if (!body) return; const b = $("#nf button"); b.disabled = true;
     const { error } = await sb.from("office_notes").insert({ account: $("#na").value || null, body });
@@ -863,7 +897,7 @@ async function showUsers() {
       <datalist id="custs">${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)}</option>`).join("")}</datalist>
       <div class="row"><button class="pri">הוספת משתמש</button></div>
     </form>
-    <h2>קיימים</h2><div id="ul">טוען…</div>`;
+    <h2>קיימים</h2><div id="ul"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
   $("#uf").onsubmit = async (e) => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
     try { await callAdmin({ action: "create", ...f, password: f.password || undefined, redirect: location.origin + location.pathname, agent_no: f.agent_no ? Number(f.agent_no) : null }); toast("נוסף"); showUsers(); } catch (err) { toast(err.message); }

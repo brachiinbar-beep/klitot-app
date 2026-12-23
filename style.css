@@ -544,3 +544,47 @@ main{max-width:none!important;padding:18px 28px!important}@media (min-width:1600
 :root{--c-h1:#062c43;--c-h2:#0b4f6c;--c-bg:#e8eff3;--c-card:#ffffff;--c-acc:#f0641e;--c-bar:#0b4f6c;--c-ink:#0a2537}
 nav .badge{background:#f5c518!important;color:#062c43!important}
 .hero .sub{color:#f5c518!important}
+
+/* ===== מקצועי: אייקונים, תפריט צד, שלד טעינה, מגמות, מיון ===== */
+.ico{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav a{display:flex!important;align-items:center;gap:8px}
+#cartIcon{display:inline-flex;align-items:center;gap:4px;color:#e2e8f0;text-decoration:none;filter:none!important;position:relative}
+#cartIcon .ico{width:22px;height:22px}
+#cartIcon span{position:absolute;top:-6px;inset-inline-end:-8px;background:var(--c-acc);color:#fff;border-radius:99px;font-size:11px;padding:0 6px;font-weight:700}
+#palBtn,.themebtn{display:inline-grid;place-items:center;color:#e2e8f0}
+#logout{display:inline-flex!important;align-items:center;gap:6px;text-decoration:none!important;color:#cbd5e1!important;border:0!important}
+/* תפריט צד במחשב */
+@media (min-width:1100px){
+  header#top{position:fixed!important;top:0;bottom:0;inset-inline-start:0;width:232px;flex-direction:column!important;align-items:stretch!important;flex-wrap:nowrap!important;gap:6px!important;padding:18px 12px!important;overflow-y:auto;box-shadow:0 0 30px rgba(0,0,0,.18)!important}
+  header#top .brand{align-self:center;margin-bottom:14px}
+  header#top .brand img{height:62px!important}
+  header#top nav{flex-direction:column!important;flex:0 0 auto!important;gap:2px!important;flex-wrap:nowrap!important;overflow:visible!important}
+  header#top nav a{padding:10px 12px!important;border-radius:6px!important;font-size:15px}
+  header#top nav a.on{box-shadow:inset 3px 0 0 #f5c518!important}
+  header#top #palBtn,header#top .themebtn,header#top #cartIcon{order:5}
+  header#top .who{order:9;margin-top:auto;padding-top:14px;border-top:1px solid rgba(255,255,255,.12);display:flex!important;flex-direction:column;gap:8px;font-size:13px}
+  header#top .hbtns{display:flex;gap:8px}
+  body:not(.booting):not(.authbg) main,body:not(.booting):not(.authbg) #foot{margin-inline-start:232px}
+  header#top #cartIcon{align-self:flex-start;padding:8px 12px}
+  header#top #palBtn,header#top .themebtn{align-self:flex-start;margin-inline-start:12px}
+}
+header .who{color:#cbd5e1!important}
+/* שלד טעינה */
+.sk{display:grid;gap:10px;padding:6px 0}
+.sk i{display:block;height:14px;border-radius:4px;background:linear-gradient(90deg,#e2e8f0 25%,#f1f5f9 50%,#e2e8f0 75%);background-size:200% 100%;animation:skm 1.2s infinite linear}
+.sk i:nth-child(2){width:85%}.sk i:nth-child(3){width:70%}.sk i:nth-child(4){width:55%}
+@keyframes skm{to{background-position:-200% 0}}
+body.dark .sk i{background:linear-gradient(90deg,#22304d 25%,#2b3b5c 50%,#22304d 75%);background-size:200% 100%}
+/* מגמה */
+.tile .trend{grid-column:1;font-size:12px;font-weight:700;color:var(--mut)}
+.tile .trend.up{color:#16a34a}.tile .trend.down{color:#dc2626}
+/* מיון טבלאות */
+th{cursor:pointer;user-select:none;white-space:nowrap}
+th:hover{color:var(--c-acc)!important}
+th[data-sort]::after{content:" ▲";font-size:10px;color:var(--c-acc)}
+th[data-sort=desc]::after{content:" ▼"}
+/* כרטיס פריט נקי */
+.item .mut{font-size:11.5px!important;color:#94a3b8!important}
+.item>.row:first-of-type span:first-child,.item .row>span:first-child{font-size:19px;font-weight:800;color:var(--c-ink)}
+body.dark .item .row>span:first-child{color:#f1f5f9}
+.item .n{font-size:15px;line-height:1.35}
