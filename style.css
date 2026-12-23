@@ -456,3 +456,5 @@ header .brand img{height:46px!important}
 .st.pick{color:#6d28d9!important}.st.pick::before{background:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.2)}
 .st.wait,.st.ok,.st.bad,.st.done,.st.pick{background:transparent!important}
 header .brand img{height:56px!important}
+.authlogo{display:block;width:min(360px,80vw);margin:8vh auto 18px}
+body.authbg .login{margin-top:0!important;border:0!important;box-shadow:0 20px 50px rgba(0,0,0,.35)!important}

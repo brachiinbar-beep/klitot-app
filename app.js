@@ -83,7 +83,7 @@ async function boot() {
   if (!data.session) return showLogin();
   const { data: row, error } = await sb.from("app_users").select("*").eq("id", data.session.user.id).single();
   if (error || !row || !row.active) { await sb.auth.signOut(); return showLogin("המשתמש לא מוגדר במערכת. פנו לברכי."); }
-  me = { ...row, email: data.session.user.email };
+  me = { ...row, email: data.session.user.email }; document.body.classList.remove("booting", "authbg");
   $("#top").hidden = false;
   if (NEED_PW) { history.replaceState(null, "", location.pathname + "#reset"); }
   $("#who").textContent = `${me.full_name} · ${ROLE_HE[me.role] || ""}`;
@@ -97,9 +97,8 @@ async function boot() {
   route();
 }
 function showLogin(msg = "") {
-  $("#top").hidden = true;
-  view.innerHTML = `<form class="login card" id="lf">
-    <img src="logo.png" alt="ענבר" class="loginlogo">
+  $("#top").hidden = true; document.body.classList.remove("booting"); document.body.classList.add("authbg");
+  view.innerHTML = `<img src="logo-dark.png" alt="עינבר" class="authlogo"><form class="login card" id="lf">
     <h1>כניסה למערכת ההזמנות</h1>
     ${msg ? `<div class="mut" style="color:var(--bad)">${esc(msg)}</div>` : ""}
     <label>מייל<input id="le" type="email" autocomplete="username" required></label>

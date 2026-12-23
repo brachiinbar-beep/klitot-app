@@ -11,9 +11,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="עינבר">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Bellefair&family=Heebo:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1798063274">
+<link rel="stylesheet" href="style.css?v=1798063496">
 </head>
-<body>
+<body class="booting">
 <header id="top" hidden>
   <a class="brand" href="#home"><img src="logo-dark.png" alt="ענבר"></a>
   <nav id="nav"></nav>
@@ -21,22 +21,23 @@
   <div class="who"><span id="who"></span> <button id="logout" class="link">יציאה</button></div>
 </header>
 
-<main id="view"><div class="boot"><img src="logo.png" alt="עינבר"><div class="ring"><span></span></div><div class="bt">טוען את המערכת…</div></div></main>
+<main id="view"><div class="boot"><img src="logo-dark.png" alt="עינבר"><div class="ring"><span></span></div><div class="bt">טוען את המערכת…</div></div></main>
 <style>
 @property --p{syntax:'<number>';inherits:false;initial-value:0}
 .boot{display:grid;place-items:center;align-content:center;gap:28px;min-height:78vh;text-align:center}
-.boot img{width:min(340px,75vw);background:#fff;border-radius:22px;padding:14px 22px;box-shadow:0 10px 30px rgba(15,23,42,.12)}
-.boot .ring{width:150px;height:150px;border-radius:50%;background:conic-gradient(#e11d48 calc(var(--p)*1%),#dbe3ec 0);display:grid;place-items:center;animation:fill 3.5s cubic-bezier(.2,.7,.3,1) forwards}
-.boot .ring span{width:118px;height:118px;border-radius:50%;background:#e6ebf2}
-.boot .bt{font-size:22px;font-weight:700;color:#0f172a}
+.boot img{width:min(380px,80vw)}
+.boot .ring{width:150px;height:150px;border-radius:50%;background:conic-gradient(#e11d48 calc(var(--p)*1%),#1e293b 0);display:grid;place-items:center;animation:fill 3.5s cubic-bezier(.2,.7,.3,1) forwards}
+.boot .ring span{width:118px;height:118px;border-radius:50%;background:#0f172a}
+.boot .bt{font-size:22px;font-weight:700;color:#e2e8f0}
+body.booting,body.authbg{background:#0f172a!important}body.booting #foot,body.authbg #foot{color:#64748b!important;border-color:#1e293b!important}
 @keyframes fill{to{--p:95}}
 </style>
 
 <footer id="foot">ענבר שיווק והפצה בע"מ · י.ל. ענבר חמישה כוכבים בע"מ<div class="credit">עיצוב ואפיון: ברכי ז. 2027</div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=1798063274"></script>
-<script type="module" src="app.js?v=1798063274"></script>
+<script src="config.js?v=1798063496"></script>
+<script type="module" src="app.js?v=1798063496"></script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 </body>
 </html>
