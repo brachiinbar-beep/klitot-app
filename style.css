@@ -458,3 +458,4 @@ header .brand img{height:46px!important}
 header .brand img{height:56px!important}
 .authlogo{display:block;width:min(360px,80vw);margin:8vh auto 18px}
 body.authbg .login{margin-top:0!important;border:0!important;box-shadow:0 20px 50px rgba(0,0,0,.35)!important}
+:root{color-scheme:light only}
