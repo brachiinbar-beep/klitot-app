@@ -542,3 +542,26 @@ async function showUsers() {
 }
 
 boot().catch((e) => { view.innerHTML = `<div class="empty">שגיאה: ${esc(e.message || e)}</div>`; });
+
+/* ---------- הודעה על גרסה חדשה ---------- */
+const APP_V = Number(new URL(import.meta.url).searchParams.get("v")) || 0;
+let lastCheck = 0;
+async function checkVersion() {
+  if (!APP_V || document.hidden || $("#newver") || Date.now() - lastCheck < 30000) return;
+  lastCheck = Date.now();
+  try {
+    const r = await fetch(location.pathname, { cache: "no-store" });
+    if (!r.ok) return;
+    const v = Number(((await r.text()).match(/app\.js\?v=(\d+)/) || [])[1]) || 0;
+    if (v <= APP_V || $("#newver")) return;
+    const b = document.createElement("button");
+    b.id = "newver"; b.type = "button";
+    b.textContent = "🔄 יש גרסה חדשה, לחצו לרענון";
+    b.onclick = () => { b.disabled = true; b.textContent = "מרענן..."; location.reload(); };
+    document.body.append(b);
+  } catch { /* אין רשת, ננסה בפעם הבאה */ }
+}
+document.addEventListener("visibilitychange", checkVersion);
+addEventListener("focus", checkVersion);
+setInterval(checkVersion, 5 * 60 * 1000);
+checkVersion();

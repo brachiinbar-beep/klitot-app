@@ -306,3 +306,4 @@ input.disc{width:64px;text-align:center}
   .login{margin:20px auto;width:auto}
   #foot{padding-bottom:80px}
 }
+#newver{position:fixed;bottom:86px;left:50%;transform:translateX(-50%);z-index:60;background:#9e1820;color:#fff;border:2px solid #fff;border-radius:99px;padding:12px 20px;font-weight:700;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35)}
