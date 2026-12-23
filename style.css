@@ -307,3 +307,10 @@ input.disc{width:64px;text-align:center}
   #foot{padding-bottom:80px}
 }
 #newver{position:fixed;bottom:86px;left:50%;transform:translateX(-50%);z-index:60;background:#9e1820;color:#fff;border:2px solid #fff;border-radius:99px;padding:12px 20px;font-weight:700;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+@media (max-width:800px){
+  html,body{max-width:100%;overflow-x:hidden}
+  .cat>*,.side,.side>*{min-width:0;max-width:100%}
+  select,#pc,.pcust label{width:100%;max-width:100%;min-width:0}
+  .item{min-width:0}
+  .item .n{overflow-wrap:anywhere}
+}

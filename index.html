@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ענבר — הזמנות</title>
+<title>עינבר — הזמנות</title>
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#9e1820">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="ענבר">
+<meta name="apple-mobile-web-app-title" content="עינבר">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Bellefair&family=Heebo:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1798033664">
+<link rel="stylesheet" href="style.css?v=1798054319">
 </head>
 <body>
 <header id="top" hidden>
@@ -21,13 +21,13 @@
   <div class="who"><span id="who"></span> <button id="logout" class="link">יציאה</button></div>
 </header>
 
-<main id="view"></main>
+<main id="view"><div style="display:grid;place-items:center;min-height:60vh;gap:14px"><img src="logo.png" style="width:180px;opacity:.9"><div style="color:#9e1820;font-weight:700">טוען…</div></div></main>
 
 <footer id="foot">ענבר שיווק והפצה בע"מ · י.ל. ענבר חמישה כוכבים בע"מ<div class="credit">עיצוב ואפיון: ברכי ז. 2027</div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=1798033664"></script>
-<script type="module" src="app.js?v=1798033664"></script>
+<script src="config.js?v=1798054319"></script>
+<script type="module" src="app.js?v=1798054319"></script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 </body>
 </html>
