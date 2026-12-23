@@ -162,6 +162,7 @@ function buildNav() {
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${t}${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
   if (isStaff()) { refreshPending(); refreshNotes(); }
+  if (me.role === "admin") { $("#palBtn").hidden = false; $("#palBtn").onclick = openPal; }
   updateCartIcon();
 }
 function updateCartIcon() {
@@ -262,6 +263,35 @@ function thumb(i, size = 56) {
   if (src) return `<img class="thumb" src="${esc(src)}" alt="" loading="lazy" style="width:${size}px;height:${size}px">`;
   const b = i.sort_name || "?"; let h = 0; for (const ch of b) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return `<span class="thumb ph" style="width:${size}px;height:${size}px;background:${PALETTE[h % PALETTE.length]};font-size:${Math.round(size / 2.6)}px">${esc(b.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2))}</span>`;
+}
+
+
+/* ---------- עורך צבעים (מנהלת) ---------- */
+const PAL_FIELDS = [["--c-h1", "כותרת – צד א"], ["--c-h2", "כותרת – צד ב"], ["--c-bg", "רקע הדף"], ["--c-card", "רקע כרטיסים"], ["--c-acc", "צבע הדגשה (כפתורים)"], ["--c-bar", "פס עליון בכרטיסים"], ["--c-ink", "צבע טקסט"]];
+const PAL_PRESETS = [
+  { "--c-h1": "#0f1d3d", "--c-h2": "#1b3263", "--c-bg": "#e6ebf2", "--c-card": "#ffffff", "--c-acc": "#e11d48", "--c-bar": "#24396b", "--c-ink": "#152238" },
+  { "--c-h1": "#0b1a33", "--c-h2": "#123b5e", "--c-bg": "#e8eef3", "--c-card": "#ffffff", "--c-acc": "#d61f3a", "--c-bar": "#123b5e", "--c-ink": "#10233a" },
+  { "--c-h1": "#1a1f36", "--c-h2": "#2e3561", "--c-bg": "#ecedf3", "--c-card": "#ffffff", "--c-acc": "#e0313f", "--c-bar": "#2e3561", "--c-ink": "#1a1f36" },
+  { "--c-h1": "#062c43", "--c-h2": "#0b4f6c", "--c-bg": "#e7f0f4", "--c-card": "#ffffff", "--c-acc": "#e4572e", "--c-bar": "#0b4f6c", "--c-ink": "#062c43" },
+  { "--c-h1": "#7a1219", "--c-h2": "#a3162a", "--c-bg": "#f6f1ea", "--c-card": "#ffffff", "--c-acc": "#a3162a", "--c-bar": "#7a1219", "--c-ink": "#2b2622" },
+];
+const curVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+function applyPal(p) { for (const [k, v] of Object.entries(p)) document.documentElement.style.setProperty(k, v); try { localStorage.setItem("palette", JSON.stringify({ ...JSON.parse(localStorage.getItem("palette") || "{}"), ...p })); } catch {} }
+function openPal() {
+  if ($("#pal")) return $("#pal").remove();
+  const d = document.createElement("div"); d.id = "pal";
+  d.innerHTML = `<h3>🎨 עורך צבעים</h3>${PAL_FIELDS.map(([k, t]) => `<label>${t}<input type="color" data-k="${k}" value="${curVar(k)}"></label>`).join("")}
+    <div class="mut" style="margin-top:8px">ערכות מוכנות:</div><div class="pre">${PAL_PRESETS.map((p, i) => `<button data-p="${i}" title="ערכה ${i + 1}" style="background:linear-gradient(135deg,${p["--c-h1"]} 50%,${p["--c-acc"]} 50%)"></button>`).join("")}</div>
+    <div class="acts"><button id="palCopy">העתקת הקודים</button><button id="palReset">איפוס</button><button id="palClose">סגירה</button></div>`;
+  document.body.appendChild(d);
+  d.oninput = (e) => { const k = e.target.dataset.k; if (k) applyPal({ [k]: e.target.value }); };
+  d.onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.p) { applyPal(PAL_PRESETS[b.dataset.p]); d.remove(); openPal(); }
+    else if (b.id === "palClose") d.remove();
+    else if (b.id === "palReset") { try { localStorage.removeItem("palette"); } catch {} PAL_FIELDS.forEach(([k]) => document.documentElement.style.removeProperty(k)); d.remove(); openPal(); }
+    else if (b.id === "palCopy") { const t = PAL_FIELDS.map(([k, n]) => `${n}: ${curVar(k)}`).join("\n"); navigator.clipboard?.writeText(t).then(() => toast("הקודים הועתקו – הדביקי לי בצ'אט"), () => toast(t)); }
+  };
 }
 
 /* ---------- catalog ---------- */

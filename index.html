@@ -12,13 +12,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="עינבר">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Bellefair&family=Heebo:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1798064334">
+<link rel="stylesheet" href="style.css?v=1798064402">
 </head>
 <body class="booting">
-<script>try{if(localStorage.getItem("theme")==="dark")document.body.classList.add("dark")}catch(e){}</script>
+<script>try{var P=JSON.parse(localStorage.getItem("palette")||"{}");for(var k in P)document.documentElement.style.setProperty(k,P[k]);if(localStorage.getItem("theme")==="dark")document.body.classList.add("dark")}catch(e){}</script>
 <header id="top" hidden>
   <a class="brand" href="#home"><img src="logo-dark.png" alt="ענבר"></a>
   <nav id="nav"></nav>
+  <button id="palBtn" title="עורך צבעים" hidden>🎨</button>
   <button id="themeBtn" class="themebtn" title="מצב בהיר / כהה" aria-label="מצב בהיר או כהה">🌙</button>
   <a id="cartIcon" href="#cart" title="סל">🛒<span hidden></span></a>
   <div class="who"><span id="who"></span> <button id="logout" class="link">יציאה</button></div>
@@ -39,8 +40,8 @@ body.booting,body.authbg{background:#1f3150!important}body.booting #foot,body.au
 <footer id="foot">ענבר שיווק והפצה בע"מ · י.ל. ענבר חמישה כוכבים בע"מ<div class="credit">עיצוב ואפיון: ברכי ז. 2027</div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=1798064334"></script>
-<script type="module" src="app.js?v=1798064334"></script>
+<script src="config.js?v=1798064402"></script>
+<script type="module" src="app.js?v=1798064402"></script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 </body>
 </html>

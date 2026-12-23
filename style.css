@@ -511,3 +511,30 @@ body.dark .item{background:linear-gradient(180deg,#203050,#1b2843)!important}
 body.dark th{background:#223254!important}
 body.dark input,body.dark select,body.dark textarea,body.dark .qty input{background:#16223c!important;border-color:#34466c!important}
 body.dark .tile::before{background:radial-gradient(closest-side,#1c2945 72%,transparent 73%),conic-gradient(from -120deg,var(--red) calc(var(--g,0)*2.4deg),#2d3d60 0 240deg,transparent 0)}
+/* ===== צבעים ניתנים לעריכה (עורך צבעים) ===== */
+:root{--c-h1:#0f1d3d;--c-h2:#1b3263;--c-bg:#e6ebf2;--c-card:#ffffff;--c-acc:#e11d48;--c-ink:#152238;--c-bar:#24396b}
+body:not(.dark){background:var(--c-bg)!important;color:var(--c-ink)}
+header{background:linear-gradient(135deg,var(--c-h1) 0%,var(--c-h2) 100%)!important}
+.hero{background:linear-gradient(135deg,var(--c-h1) 0%,var(--c-h2) 100%)!important}
+body.booting,body.authbg{background:linear-gradient(160deg,var(--c-h1),var(--c-h2))!important}
+.boot .ring span{background:var(--c-h1)!important}
+body:not(.dark) .card,body:not(.dark) .cats,body:not(.dark) .pcust,body:not(.dark) .sendbox,body:not(.dark) .tile,body:not(.dark) table{background:var(--c-card)!important}
+body:not(.dark) .item{background:linear-gradient(180deg,var(--c-card) 0,color-mix(in srgb,var(--c-card) 92%,var(--c-bg)) 100%)!important}
+body:not(.dark) .tile::before{background:radial-gradient(closest-side,var(--c-card) 72%,transparent 73%),conic-gradient(from -120deg,var(--c-acc) calc(var(--g,0)*2.4deg),#e2e8f0 0 240deg,transparent 0)}
+:root{--red:var(--c-acc);--acc:var(--c-acc);--navy2:var(--c-bar)}
+.item,.tile,.dash .card{border-top-color:var(--c-bar)!important}
+.item:hover,.tile:hover{border-top-color:var(--c-acc)!important}
+nav a.on,button.pri,.btn.gold,#cartbar button,.cartbar button{background:var(--c-acc)!important;border-color:var(--c-acc)!important}
+h1,h2,.item .n,.tile .v{color:var(--c-ink)}
+body:not(.dark) .tile .v{color:var(--c-acc)!important}
+/* פאנל עורך */
+#palBtn{background:transparent;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:5px 9px;font-size:16px;line-height:1;cursor:pointer}
+#pal{position:fixed;bottom:16px;left:16px;z-index:99;width:290px;background:#fff;color:#152238;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 20px 50px rgba(0,0,0,.3);padding:14px;font-size:14px}
+#pal h3{margin:0 0 10px;font-size:16px;color:#152238!important}
+#pal label{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #eef2f7}
+#pal input[type=color]{width:46px;height:30px;border:1px solid #cbd5e1!important;border-radius:6px!important;padding:2px;background:#fff!important;cursor:pointer}
+#pal .pre{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+#pal .pre button{width:34px;height:26px;border-radius:5px;border:1px solid #cbd5e1;padding:0}
+#pal .acts{display:flex;gap:6px;margin-top:10px}
+#pal .acts button{flex:1;font-size:13px;padding:7px 6px;background:#f1f5f9;color:#152238;border:1px solid #cbd5e1}
+.bars .b i{background:var(--c-bar)!important}.bars .b:last-child i{background:var(--c-acc)!important}.rank .meter i{background:var(--c-bar)!important}
