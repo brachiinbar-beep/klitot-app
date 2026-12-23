@@ -162,7 +162,7 @@ function buildNav() {
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${ico(h.slice(1))}<span class="nl">${t}</span>${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
   if (isStaff()) { refreshPending(); refreshNotes(); }
   if (me.role === "admin") { $("#palBtn").hidden = false; $("#palBtn").onclick = openPal; }
-  $("#gs").oninput = (e) => { search = e.target.value; if (!location.hash.startsWith("#catalog")) { catFilter = ""; location.hash = "#catalog"; } else { if ($("#q")) $("#q").value = search; renderItems(); } };
+  setupGlobalSearch();
   $("#palBtn").innerHTML = ico("palette"); $("#themeBtn").innerHTML = ico(document.body.classList.contains("dark") ? "sun" : "moon");
   $("#cartIcon").insertAdjacentHTML("afterbegin", ico("cart")); [...$("#cartIcon").childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
   $("#logout").innerHTML = ico("logout") + "<span>יציאה</span>";
@@ -223,6 +223,7 @@ async function showHome() {
       <div class="card"><div class="row"><h2 class="grow">${FAV}</h2><a href="#catalog" id="toFav">לקטלוג</a></div><div id="favl"></div></div>
     </div>`;
   $("#toFav").onclick = () => { catFilter = FAV; };
+  if (me.role === "customer") custDash();
   const fl = items.filter((i) => favs.has(i.item_key)).slice(0, 8);
   $("#favl").innerHTML = fl.length ? fl.map((i) => `<div class="mini">${thumb(i, 34)}<span class="grow">${esc(i.name)}</span><b>₪${money(i.price)}</b></div>`).join("")
     : `<div class="mut">סמנו ☆ על פריטים בקטלוג כדי למצוא אותם מהר.</div>`;
@@ -300,6 +301,73 @@ const ICO = {
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO[n] || ""}</svg>`;
+
+
+
+/* לוח הלקוח: יתרה, חשבוניות וזיכויים אחרונים */
+async function custDash() {
+  const accs = customers.map((c) => c.account); if (!accs.length && me.customer_account) accs.push(me.customer_account);
+  if (!accs.length) return;
+  $(".dash").insertAdjacentHTML("afterbegin", `<div class="card wide" id="cdash"><div class="row"><h2 class="grow">החשבון שלי</h2><a href="#docs">לכל החשבוניות</a></div><div class="sk"><i></i><i></i><i></i></div></div>`);
+  const [b, d] = await Promise.all([
+    sb.from("customer_balances").select("balance,as_of").in("account", accs),
+    sb.from("customer_docs").select("id,kind,doc_no,doc_date,total").in("account", accs).order("doc_date", { ascending: false }).limit(8)]);
+  const el = $("#cdash"); if (!el) return;
+  const bal = (b.data || []).reduce((x, r) => x + Number(r.balance), 0);
+  const docs = d.data || [];
+  const inv = docs.filter((x) => x.kind === "invoice"), cr = docs.filter((x) => x.kind === "credit");
+  el.innerHTML = `<div class="row"><h2 class="grow">החשבון שלי</h2><a href="#docs">לכל החשבוניות</a></div>
+    <div class="cgrid">
+      <div class="kpi"><div class="t">${bal > 0 ? "יתרה לתשלום" : bal < 0 ? "יתרת זכות" : "יתרה"}</div><div class="v ${bal > 0 ? "owe" : ""}">₪${money(Math.abs(bal))}</div></div>
+      <div class="kpi"><div class="t">חשבוניות אחרונות</div><div class="v">${inv.length}</div></div>
+      <div class="kpi"><div class="t">זיכויים אחרונים</div><div class="v">${cr.length}</div></div>
+    </div>
+    ${docs.length ? docs.map((x) => `<a class="mini" href="#doc/${x.id}"><span class="grow"><b>${KIND_HE[x.kind] || "מסמך"} ${esc(x.doc_no)}</b><span class="mut"> · ${dmy(x.doc_date)}</span></span><b dir="ltr" class="${x.kind === "credit" ? "cr" : ""}">${x.kind === "credit" ? "-" : ""}₪${money(x.total)}</b></a>`).join("") : `<div class="mut">עוד אין חשבוניות להצגה</div>`}`;
+}
+
+/* ---------- חיפוש כללי: מוצרים, ספקים, לקוחות, הזמנות, חשבוניות ---------- */
+function setupGlobalSearch() {
+  const inp = $("#gs"); if (!inp) return;
+  inp.placeholder = me.role === "customer" ? "חיפוש מוצר, חשבונית, הזמנה…" : me.role === "picker" ? "חיפוש הזמנה…" : "חיפוש מוצר, ספק, לקוח, הזמנה…";
+  let box = $("#gsr"); if (!box) { box = document.createElement("div"); box.id = "gsr"; inp.parentNode.appendChild(box); }
+  let tmr, seq = 0;
+  const close = () => { box.hidden = true; };
+  const go = (fn) => { close(); inp.value = ""; inp.blur(); fn(); };
+  const run = async () => {
+    const q = inp.value.trim(); const my = ++seq;
+    if (q.length < 2) return close();
+    const w = q.split(/\s+/);
+    const has = (t) => w.every((x) => (t || "").includes(x));
+    const groups = [];
+    if (me.role !== "picker") {
+      const it = items.filter((i) => has(i.name) || i.barcode === q || i.item_key === q || has(i.barcode)).slice(0, 6);
+      if (it.length) groups.push(["מוצרים", it.map((i) => ({ t: i.name, s: `₪${money(priceOf(i))} · ${i.sort_name || ""}`, f: () => { search = q; catFilter = ""; if (location.hash === "#catalog") showCatalog(); else location.hash = "#catalog"; } }))]);
+      const sup = [...new Set(items.map((i) => i.sort_name).filter(Boolean))].filter((n) => has(n)).slice(0, 5);
+      if (sup.length) groups.push(["ספקים / חברות", sup.map((n) => ({ t: n, s: `${items.filter((i) => i.sort_name === n).length} מוצרים`, f: () => { groupBy = "co"; catFilter = n; search = ""; if (location.hash === "#catalog") showCatalog(); else location.hash = "#catalog"; } }))]);
+    }
+    if (me.role !== "customer" && me.role !== "picker") {
+      const cu = customers.filter((c) => has(c.name) || c.account === q || has(c.city)).slice(0, 6);
+      if (cu.length) groups.push(["לקוחות", cu.map((c) => ({ t: c.name, s: `${c.account}${c.city ? " · " + c.city : ""}`, f: () => { docCust = c.account; priceCust = c.account; try { localStorage.setItem("priceCust", c.account); } catch {} if (hasDocs || isStaff()) { if (location.hash === "#docs") showDocs(); else location.hash = "#docs"; } else location.hash = "#catalog"; } }))]);
+    }
+    if (/^\d+$/.test(q)) {
+      const [o, d] = await Promise.all([
+        sb.from("orders").select("id,customer_name,status").eq("id", Number(q)).limit(1),
+        me.role === "picker" ? { data: [] } : sb.from("customer_docs").select("id,kind,doc_no,doc_date").ilike("doc_no", `%${q}%`).limit(5)]);
+      if (my !== seq) return;
+      if (o.data?.length) groups.push(["הזמנות", o.data.map((x) => ({ t: `הזמנה #${x.id}`, s: `${x.customer_name || ""} · ${x.status}`, f: () => { location.hash = me.role === "picker" ? `#pick/${x.id}` : `#order/${x.id}`; } }))]);
+      if (d.data?.length) groups.push(["חשבוניות", d.data.map((x) => ({ t: `${KIND_HE[x.kind] || "מסמך"} ${x.doc_no}`, s: dmy(x.doc_date), f: () => { location.hash = `#doc/${x.id}`; } }))]);
+    }
+    if (my !== seq) return;
+    const flat = []; box.innerHTML = groups.length ? groups.map(([g, rows]) => `<div class="gh">${g}</div>` + rows.map((r) => { flat.push(r); return `<button type="button" data-i="${flat.length - 1}"><b>${esc(r.t)}</b><span>${esc(r.s)}</span></button>`; }).join("")).join("") : `<div class="gempty">לא נמצא דבר עבור "${esc(q)}"</div>`;
+    box.hidden = false;
+    box.onclick = (e) => { const b = e.target.closest("button[data-i]"); if (b) go(flat[b.dataset.i].f); };
+  };
+  inp.oninput = () => { clearTimeout(tmr); tmr = setTimeout(run, 180); };
+  inp.onkeydown = (e) => { if (e.key === "Enter") { const b = box.querySelector("button[data-i]"); if (b) b.click(); } if (e.key === "Escape") close(); };
+  inp.onfocus = () => { if (inp.value.trim().length > 1) run(); };
+  document.addEventListener("click", (e) => { if (!e.target.closest(".gsearch")) close(); });
+  close();
+}
 
 /* ---------- עורך צבעים (מנהלת) ---------- */
 const PAL_FIELDS = [["--c-h1", "כותרת – צד א"], ["--c-h2", "כותרת – צד ב"], ["--c-bg", "רקע הדף"], ["--c-card", "רקע כרטיסים"], ["--c-acc", "צבע הדגשה (כפתורים)"], ["--c-bar", "פס עליון בכרטיסים"], ["--c-ink", "צבע טקסט"]];
