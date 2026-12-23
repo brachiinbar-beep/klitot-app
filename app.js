@@ -33,6 +33,8 @@ async function loadRecent() {
   const seen = new Set(); recentKeys = [];
   for (const o of os) for (const l of (ls || []).filter((x) => x.order_id === o.id)) if (!seen.has(l.item_key)) { seen.add(l.item_key); recentKeys.push(l.item_key); }
 }
+// אחוז הנחה: גם פסיק עשרוני (7,5), בין 0 ל-100
+const pct = (v) => Math.min(100, Math.max(0, Number(String(v).replace(",", ".").replace(/[^\d.]/g, "")) || 0));
 const canDiscount = () => me && me.role !== "customer";
 // לקוח עם כמה סניפים (חשבונות) בוחר סניף; לקוח עם חשבון אחד לא רואה בחירה
 const hasBranches = () => me.role === "customer" && customers.length > 1;
@@ -350,7 +352,7 @@ function showCart() {
       ${custSel}
       <label>תאריך אספקה רצוי<input id="dd" type="date"></label>
       <label>הערות להזמנה<textarea id="notes" rows="2"></textarea></label>
-      <div class="tot">${entries.length} פריטים · <b>₪${money(sum)}</b> לפני מע"מ</div>
+      <div class="tot">${entries.length} פריטים · <b data-sum>₪${money(sum)}</b> לפני מע"מ</div>
       <button class="pri" id="send">שליחה לאישור</button>
       <a href="#catalog">חזרה לקטלוג להוספת פריטים</a>
     </aside>
@@ -358,16 +360,23 @@ function showCart() {
       ${entries.map(([k, l]) => { const it = itemByKey(k); const u = lineUnits(it, l); return `<tr>
         <td>${esc(it.name)}<div class="mut">${esc(it.sort_name)} · ${esc(k)}</div></td>
         <td class="num">${l.packs || ""}</td><td class="num">${u}</td>
-        <td class="num">${money(priceOf(it))}</td>${canDiscount() ? `<td class="num"><input class="disc" data-disc="${esc(k)}" inputmode="decimal" value="${l.disc || ""}" placeholder="0"></td>` : ""}<td class="num">${money(lineNet(it, l))}</td>
+        <td class="num">${money(priceOf(it))}</td>${canDiscount() ? `<td class="num"><input class="disc" data-disc="${esc(k)}" inputmode="decimal" value="${l.disc || ""}" placeholder="0"></td>` : ""}<td class="num" data-net="${esc(k)}">${money(lineNet(it, l))}</td>
         <td><button class="link" data-del="${esc(k)}">הסרה</button></td></tr>`; }).join("")}
-      <tr><th colspan="${canDiscount() ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num">${money(sum)}</th><th></th></tr></tbody></table>
+      <tr><th colspan="${canDiscount() ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num" data-sum>₪${money(sum)}</th><th></th></tr></tbody></table>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="bad" id="clr">ריקון הסל</button></div></div></div>`
     : `<div class="empty">הסל ריק. <a href="#catalog">לקטלוג</a></div>`}`;
   view.onclick = (e) => { const d = e.target.closest("[data-del]"); if (d) { delete cart[d.dataset.del]; saveCart(); showCart(); } };
   if (!entries.length) return;
+  // ההנחה נשמרת תוך כדי הקלדה, בלי לבנות את המסך מחדש (אחרת הלחיצה על "שליחה" הולכת לאיבוד)
+  view.oninput = (e) => {
+    const d = e.target.closest("input[data-disc]"); if (!d) return; const k = d.dataset.disc; if (!cart[k]) return;
+    cart[k].disc = pct(d.value); saveCart();
+    d.closest("tr").querySelector("[data-net]").textContent = money(lineNet(itemByKey(k), cart[k]));
+    view.querySelectorAll("[data-sum]").forEach((x) => (x.textContent = `₪${money(cartTotals().sum)}`));
+  };
   view.onchange = async (e) => {
     const d = e.target.closest("input[data-disc]");
-    if (d) { const v = Math.min(100, Math.max(0, Number(d.value.replace(/[^\d.]/g, "")) || 0)); cart[d.dataset.disc].disc = v; saveCart(); showCart(); return; }
+    if (d) { d.value = cart[d.dataset.disc]?.disc || ""; return; }
     if (e.target.id === "cust") {
       priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {}
       $("#send").disabled = true; // לא שולחים לפני שהמחירון החדש נטען
@@ -460,8 +469,8 @@ async function showOrder(id) {
         
         <td class="num">${u}</td><td class="num">${money(l.price)}</td>
         <td class="num">${canEdit && canDiscount() ? `<input data-f="discount_pct" value="${Number(l.discount_pct || 0) || ""}" placeholder="0" style="width:60px">` : (Number(l.discount_pct) ? l.discount_pct + "%" : "")}</td>
-        <td class="num">${money(net)}</td></tr>`; }).join("")}
-      <tr><th colspan="6">סה"כ לפני מע"מ</th><th class="num">${money(sum)}</th></tr></tbody></table>
+        <td class="num" data-lnet>${money(net)}</td></tr>`; }).join("")}
+      <tr><th colspan="6">סה"כ לפני מע"מ</th><th class="num" id="osum">${money(sum)}</th></tr></tbody></table>
     <div class="row" style="margin-top:14px" id="acts"></div>`;
   const acts = $("#acts");
   if (canEdit) acts.insertAdjacentHTML("beforeend", `<button id="sv">שמירת כמויות</button>`);
@@ -470,17 +479,23 @@ async function showOrder(id) {
   acts.insertAdjacentHTML("beforeend", `<button id="re">הזמנה חוזרת</button><button id="pr">הדפסה</button><span class="grow"></span><a href="${isStaff() ? "#approve" : "#orders"}">חזרה</a>`);
   $("#re").onclick = () => { for (const l of lines || []) if (itemByKey(l.item_key)) cart[l.item_key] = { packs: l.packs, units: l.units, disc: Number(l.discount_pct) || 0 }; saveCart(); updateCartIcon(); toast("השורות הועתקו לסל"); location.hash = "#cart"; };
   $("#pr").onclick = () => print();
-  if ($("#sv")) $("#sv").onclick = async () => {
-    for (const tr of document.querySelectorAll("#lt tr[data-l]")) {
-      const packs = Number(tr.querySelector("[data-f=packs]").value) || 0, units = Number(tr.querySelector("[data-f=units]")?.value ?? 0) || 0;
-      const dEl = tr.querySelector("[data-f=discount_pct]"); const upd = { packs, units }; if (dEl) upd.discount_pct = Math.min(100, Math.max(0, Number(dEl.value) || 0));
-      const { error } = packs || units ? await sb.from("order_lines").update(upd).eq("id", tr.dataset.l) : await sb.from("order_lines").delete().eq("id", tr.dataset.l);
-      if (error) return toast("השמירה נכשלה: " + error.message);
+  const edits = () => [...document.querySelectorAll("#lt tr[data-l]")].map((tr) => {
+    const l = (lines || []).find((x) => String(x.id) === tr.dataset.l), dEl = tr.querySelector("[data-f=discount_pct]");
+    // היחידות לא מוצגות לעריכה, ולכן נשמרות כמו שהיו
+    return { tr, l, packs: Number(tr.querySelector("[data-f=packs]").value) || 0, units: Number(l.units) || 0, discount_pct: dEl ? pct(dEl.value) : Number(l.discount_pct || 0) };
+  });
+  const saveLines = async () => {
+    const ch = edits().filter((x) => x.packs !== Number(x.l.packs) || x.discount_pct !== Number(x.l.discount_pct || 0));
+    for (const { l, packs, units, discount_pct } of ch) {
+      const { error } = packs || units ? await sb.from("order_lines").update({ packs, units, discount_pct }).eq("id", l.id) : await sb.from("order_lines").delete().eq("id", l.id);
+      if (error) { toast("השמירה נכשלה: " + error.message); return false; }
     }
-    await sb.from("events").insert({ entity: "order", entity_id: String(id), action: "כמויות עודכנו", by_user: me.id }).then(() => {}, () => {});
-    toast("נשמר"); showOrder(id);
+    if (ch.length) await sb.from("events").insert({ entity: "order", entity_id: String(id), action: "כמויות עודכנו", by_user: me.id }).then(() => {}, () => {});
+    return true;
   };
-  if ($("#ap")) $("#ap").onclick = async () => { const { error } = await sb.from("orders").update({ status: "מאושר" }).eq("id", id); if (error) return toast(error.message); toast("אושר"); refreshPending(); showOrder(id); };
+  if (canEdit) $("#lt").oninput = () => { let t = 0; for (const x of edits()) { const n = lineUnits(itemByKey(x.l.item_key), x) * Number(x.l.price) * (1 - x.discount_pct / 100); t += n; x.tr.querySelector("[data-lnet]").textContent = money(n); } $("#osum").textContent = money(t); };
+  if ($("#sv")) $("#sv").onclick = async () => { if (await saveLines()) toast("נשמר"); showOrder(id); };
+  if ($("#ap")) $("#ap").onclick = async () => { if (!(await saveLines())) return; /* מה שהוקלד נשמר לפני האישור */ const { error } = await sb.from("orders").update({ status: "מאושר" }).eq("id", id); if (error) return toast(error.message); toast("אושר"); refreshPending(); showOrder(id); };
   if ($("#rj")) $("#rj").onclick = async () => { const r = $("#rr").value.trim(); if (!r) { $("#rr").focus(); return toast("כתבו סיבה"); } const { error } = await sb.from("orders").update({ status: "נדחה", reject_reason: r }).eq("id", id); if (error) return toast(error.message); toast("נדחה"); refreshPending(); showOrder(id); };
   if ($("#cn")) $("#cn").onclick = async () => { if (!confirmTwice($("#cn"))) return; const { error } = await sb.from("orders").update({ status: "בוטל" }).eq("id", id); if (error) return toast(error.message); showOrder(id); };
 }
