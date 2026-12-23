@@ -17,6 +17,9 @@ let cart = loadCart();  // { item_key: {packs, units} }
 let catFilter = "";
 let search = "";
 let sortBy = "name";
+let groupBy = (() => { try { return localStorage.getItem("groupBy") || "cat"; } catch { return "cat"; } })();
+const CAT_ORDER = ["שימורים","קמח ואפייה","סוכר וממתיקים","אורז, קטניות ודגנים","פסטה ואטריות","תבלינים","שמן וחומץ","רטבים וממרחים","דבש, ריבה ותמרים","שוקולד","ממתקים וסוכריות","חטיפים מלוחים","עוגיות ועוגות","ופלים, קרקרים ופריכיות","דגני בוקר וגרנולה","פירות יבשים ואגוזים","משקאות","קפה ותה","מוצרי חלב ומקרר","קפואים","מזון לתינוקות","מוצרי ניקיון","טואלטיקה והיגיינה","חד־פעמי, נייר ואריזה","נרות וחגים","צעצועים ומתנות","שונות"];
+const groupOf = (i) => (groupBy === "cat" ? (i.category || "שונות") : (i.sort_name || "אחר"));
 let imgSet = new Set();
 let priceCust = (() => { try { return localStorage.getItem("priceCust") || ""; } catch { return ""; } })();
 let custPrices = {};
@@ -128,7 +131,7 @@ async function loadAll(table, cols, filter) {
 async function loadData() {
   setTimeout(() => { loadCustPrices(); loadRecent(); }, 0);
   try { imgSet = new Set(await (await fetch("img/list.json")).json()); } catch {}
-  items = await loadAll("items", "item_key,name,barcode,sort_code,sort_name,pack_qty,price,image_url", (q) => q.eq("active", true).order("sort_name").order("name"));
+  items = await loadAll("items", "item_key,name,barcode,sort_code,sort_name,pack_qty,price,image_url,category", (q) => q.eq("active", true).order("sort_name").order("name"));
   customers = await loadAll("customers", "account,name,agent_no,address,city,phone,region", (q) => q.eq("active", true).order("name"));
 }
 
@@ -241,8 +244,8 @@ function thumb(i, size = 56) {
 /* ---------- catalog ---------- */
 function showCatalog() {
   const groups = {};
-  for (const i of items) groups[i.sort_name || "אחר"] = (groups[i.sort_name || "אחר"] || 0) + 1;
-  const names = Object.keys(groups).sort((a, b) => a.localeCompare(b, "he"));
+  for (const i of items) groups[groupOf(i)] = (groups[groupOf(i)] || 0) + 1;
+  const names = Object.keys(groups).sort((a, b) => groupBy === "cat" ? (CAT_ORDER.indexOf(a) + 1 || 99) - (CAT_ORDER.indexOf(b) + 1 || 99) : a.localeCompare(b, "he"));
   const favN = items.filter((i) => favs.has(i.item_key)).length;
   view.innerHTML = `
     <div class="row"><h1 class="grow">קטלוג</h1>
@@ -251,6 +254,7 @@ function showCatalog() {
     <div class="mut" id="cnt" style="margin:-6px 0 10px"></div>
     <div class="cat">
       <div class="side">${me.role === "customer" ? "" : `<div class="card pcust"><label>מחירון של לקוח<select id="pc"><option value="">מחירון כללי</option>${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label></div>`}<div id="cartbar"></div><div class="cats card">
+        <div class="gtog"><button data-g="cat" class="${groupBy === "cat" ? "on" : ""}">לפי קטגוריה</button><button data-g="co" class="${groupBy === "co" ? "on" : ""}">לפי חברה</button></div>
         <button data-c="" class="${catFilter ? "" : "on"}"><span>הכל</span><span class="c mut">${items.length}</span></button>
         ${recentKeys.length ? `<button data-c="${RECENT}" class="${catFilter === RECENT ? "on" : ""}"><span>${RECENT}</span><span class="c mut">${recentKeys.length}</span></button>` : ""}
         <button data-c="${FAV}" class="${catFilter === FAV ? "on" : ""}"><span>${FAV}</span><span class="c mut">${favN}</span></button>
@@ -258,7 +262,10 @@ function showCatalog() {
       </div></div>
       <div><div class="items" id="items"></div><div id="more"></div></div>
     </div>`;
-  $(".cats").onclick = (e) => { const b = e.target.closest("button[data-c]"); if (!b) return; catFilter = b.dataset.c; showCatalog(); };
+  $(".cats").onclick = (e) => {
+    const g = e.target.closest("button[data-g]");
+    if (g) { groupBy = g.dataset.g; try { localStorage.setItem("groupBy", groupBy); } catch {} if (catFilter !== FAV && catFilter !== RECENT) catFilter = ""; return showCatalog(); }
+    const b = e.target.closest("button[data-c]"); if (!b) return; catFilter = b.dataset.c; showCatalog(); };
   $("#q").oninput = (e) => { search = e.target.value; renderItems(); };
   if ($("#pc")) $("#pc").onchange = async (e) => { priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {} await loadCustPrices(); renderItems(); renderCartBar(); };
   $("#sortBy").value = sortBy; $("#sortBy").onchange = (e) => { sortBy = e.target.value; renderItems(); };
@@ -267,8 +274,8 @@ function showCatalog() {
 function filteredItems() {
   const q = search.trim();
   const words = q.split(/\s+/).filter(Boolean);
-  const list = items.filter((i) => (!catFilter || (catFilter === FAV ? favs.has(i.item_key) : catFilter === RECENT ? recentKeys.includes(i.item_key) : (i.sort_name || "אחר") === catFilter)) &&
-    (!words.length || words.every((w) => i.name.includes(w) || (i.barcode || "").includes(w) || i.item_key === w || (i.sort_name || "").includes(w))));
+  const list = items.filter((i) => (!catFilter || (catFilter === FAV ? favs.has(i.item_key) : catFilter === RECENT ? recentKeys.includes(i.item_key) : groupOf(i) === catFilter)) &&
+    (!words.length || words.every((w) => i.name.includes(w) || (i.barcode || "").includes(w) || i.item_key === w || (i.sort_name || "").includes(w) || (i.category || "").includes(w))));
   const inC = (i) => (cart[i.item_key] ? 0 : 1);
   if (sortBy === "pa") list.sort((a, b) => a.price - b.price);
   else if (sortBy === "pd") list.sort((a, b) => b.price - a.price);

@@ -259,3 +259,50 @@ body{background:#f9f3e6!important}
 .pcust{padding:10px}
 .pcust select{font-size:14px}
 input.disc{width:64px;text-align:center}
+.gtog{display:flex;gap:4px;margin-bottom:8px;background:#f6ecd2;border-radius:10px;padding:3px}
+.gtog button{flex:1;border:0;background:transparent;padding:6px 4px;border-radius:8px;font-size:13px;color:var(--ink);justify-content:center}
+.gtog button.on{background:#fff;color:var(--redDk);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+
+/* ---- טלפון נייד ---- */
+@media (max-width:800px){
+  body{font-size:15px}
+  main,#view{padding:10px!important}
+  header{padding:6px 10px;gap:6px;position:sticky;top:0}
+  header .brand img{height:38px}
+  header .who{display:none}
+  nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;gap:4px;padding-bottom:2px;scrollbar-width:none}
+  nav::-webkit-scrollbar{display:none}
+  nav a{white-space:nowrap;padding:7px 12px;font-size:14px}
+  #cartIcon{margin-inline-start:auto}
+  h1{font-size:22px!important}
+  .row{flex-wrap:wrap}
+  .search{max-width:none;flex:1 1 100%}
+  #sortBy{max-width:none!important;flex:1}
+  .cat{grid-template-columns:1fr!important;gap:8px}
+  .side{position:static!important;max-height:none!important;gap:6px}
+  .side .cats{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:6px;scrollbar-width:none}
+  .side .cats::-webkit-scrollbar{display:none}
+  .cats button{white-space:nowrap;flex:none;width:auto;padding:6px 12px;border-radius:99px;border:1px solid #f0d77a;background:#fffaf0}
+  .cats button .c{margin-inline-start:6px}
+  .gtog{flex:none;margin:0}
+  .gtog button{flex:none;padding:6px 10px}
+  .pcust{padding:6px 10px}
+  .side .cartbar{position:fixed;bottom:10px;left:10px;right:10px;z-index:20;flex-direction:row;align-items:center;justify-content:space-between;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+  .side .cartbar button{padding:8px 14px;font-size:15px}
+  .items{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
+  .item{padding:8px!important}
+  .item .pic{height:110px}
+  .item .pic .thumb{width:100px!important;height:100px!important}
+  .item .n{font-size:14px;min-height:2.6em}
+  .item .mut{font-size:11px}
+  .qty input{width:44px!important}
+  .qty button{width:30px;height:30px}
+  .hero{padding:18px 16px;min-height:0}
+  .hero .hello{font-size:24px!important}
+  .tiles{grid-template-columns:repeat(2,1fr);gap:8px}
+  .tile .v{font-size:24px!important}
+  .dash .card{min-height:0}
+  table{display:block;overflow-x:auto;white-space:nowrap}
+  .login{margin:20px auto;width:auto}
+  #foot{padding-bottom:80px}
+}
