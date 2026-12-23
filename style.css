@@ -598,3 +598,4 @@ body.dark .item .row>span:first-child{color:#f1f5f9}
   .hero{padding:16px!important}
   .dash{grid-template-columns:minmax(0,1fr)!important}
 }
+#cartIcon span[hidden]{display:none!important}#cartIcon span{background:var(--c-acc)!important;color:#fff!important;filter:none!important}#cartIcon{filter:none!important}

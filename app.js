@@ -163,7 +163,7 @@ function buildNav() {
   if (isStaff()) { refreshPending(); refreshNotes(); }
   if (me.role === "admin") { $("#palBtn").hidden = false; $("#palBtn").onclick = openPal; }
   $("#palBtn").innerHTML = ico("palette"); $("#themeBtn").innerHTML = ico(document.body.classList.contains("dark") ? "sun" : "moon");
-  $("#cartIcon").insertAdjacentHTML("afterbegin", ico("cart")); $("#cartIcon").childNodes.forEach((n) => { if (n.nodeType === 3) n.remove(); });
+  $("#cartIcon").insertAdjacentHTML("afterbegin", ico("cart")); [...$("#cartIcon").childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
   $("#logout").innerHTML = ico("logout") + "<span>יציאה</span>";
   updateCartIcon();
 }
