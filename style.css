@@ -538,3 +538,4 @@ body:not(.dark) .tile .v{color:var(--c-acc)!important}
 #pal .acts{display:flex;gap:6px;margin-top:10px}
 #pal .acts button{flex:1;font-size:13px;padding:7px 6px;background:#f1f5f9;color:#152238;border:1px solid #cbd5e1}
 .bars .b i{background:var(--c-bar)!important}.bars .b:last-child i{background:var(--c-acc)!important}.rank .meter i{background:var(--c-bar)!important}
+#pal .brush{padding:3px 7px!important;font-size:14px;background:#f8fafc!important;border:1px solid #cbd5e1!important;border-radius:6px!important}#pal .brush:hover{background:#fff1f2!important}

@@ -277,16 +277,33 @@ const PAL_PRESETS = [
 ];
 const curVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
 function applyPal(p) { for (const [k, v] of Object.entries(p)) document.documentElement.style.setProperty(k, v); try { localStorage.setItem("palette", JSON.stringify({ ...JSON.parse(localStorage.getItem("palette") || "{}"), ...p })); } catch {} }
+
+const rgb2hex = (c) => { const m = c.match(/\d+(\.\d+)?/g); if (!m) return null; if (m.length > 3 && Number(m[3]) === 0) return null; return "#" + m.slice(0, 3).map((x) => Number(x).toString(16).padStart(2, "0")).join(""); };
+async function brushPick(k) {
+  const done = (hex) => { if (!hex) return toast("לא נקלט צבע"); applyPal({ [k]: hex }); const i = document.querySelector(`#pal input[data-k="${k}"]`); if (i) i.value = hex; toast("הצבע הועבר ✔"); };
+  if (window.EyeDropper) { try { const r = await new EyeDropper().open(); return done(r.sRGBHex); } catch { return; } }
+  toast("לחצי על משהו במסך כדי לקחת את הצבע שלו");
+  document.body.style.cursor = "crosshair";
+  const h = (e) => {
+    if (e.target.closest("#pal")) return; e.preventDefault(); e.stopPropagation();
+    document.removeEventListener("click", h, true); document.body.style.cursor = "";
+    let el = e.target, hex = null;
+    while (el && !hex) { hex = rgb2hex(getComputedStyle(el).backgroundColor); el = el.parentElement; }
+    done(hex || rgb2hex(getComputedStyle(e.target).color));
+  };
+  document.addEventListener("click", h, true);
+}
 function openPal() {
   if ($("#pal")) return $("#pal").remove();
   const d = document.createElement("div"); d.id = "pal";
-  d.innerHTML = `<h3>🎨 עורך צבעים</h3>${PAL_FIELDS.map(([k, t]) => `<label>${t}<input type="color" data-k="${k}" value="${curVar(k)}"></label>`).join("")}
+  d.innerHTML = `<h3>🎨 עורך צבעים</h3><div class="mut" style="font-size:12px;margin-bottom:6px">🖌 = לוקחים צבע מכל מקום במסך ומעבירים לשורה</div>${PAL_FIELDS.map(([k, t]) => `<label>${t}<span style="display:flex;gap:4px"><button type="button" class="brush" data-b="${k}" title="מברשת: לחצי ואז על צבע במסך">🖌</button><input type="color" data-k="${k}" value="${curVar(k)}"></span></label>`).join("")}
     <div class="mut" style="margin-top:8px">ערכות מוכנות:</div><div class="pre">${PAL_PRESETS.map((p, i) => `<button data-p="${i}" title="ערכה ${i + 1}" style="background:linear-gradient(135deg,${p["--c-h1"]} 50%,${p["--c-acc"]} 50%)"></button>`).join("")}</div>
     <div class="acts"><button id="palCopy">העתקת הקודים</button><button id="palReset">איפוס</button><button id="palClose">סגירה</button></div>`;
   document.body.appendChild(d);
   d.oninput = (e) => { const k = e.target.dataset.k; if (k) applyPal({ [k]: e.target.value }); };
   d.onclick = (e) => {
     const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.b) return brushPick(b.dataset.b);
     if (b.dataset.p) { applyPal(PAL_PRESETS[b.dataset.p]); d.remove(); openPal(); }
     else if (b.id === "palClose") d.remove();
     else if (b.id === "palReset") { try { localStorage.removeItem("palette"); } catch {} PAL_FIELDS.forEach(([k]) => document.documentElement.style.removeProperty(k)); d.remove(); openPal(); }
