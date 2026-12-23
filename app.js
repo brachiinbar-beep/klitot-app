@@ -302,7 +302,6 @@ function renderItems(limit = 120) {
       <div class="mut">${esc(i.sort_name)} · ${esc(i.barcode || "בלי ברקוד")} · מפתח ${esc(i.item_key)}</div>
       <div class="row"><span>₪${money(priceOf(i))} ליח'${custPrices[i.item_key] != null && custPrices[i.item_key] !== Number(i.price) ? ` <s class="mut">₪${money(i.price)}</s>` : ""}</span><span class="mut">${i.pack_qty ? `${i.pack_qty} באריזה` : ""}</span></div>
       <div class="qty"><span class="mut">אריזות</span><button data-d="-1" data-f="packs">−</button><input data-f="packs" inputmode="numeric" value="${l.packs || ""}"><button data-d="1" data-f="packs">+</button></div>
-      <div class="qty"><span class="mut">יחידות</span><button data-d="-1" data-f="units">−</button><input data-f="units" inputmode="numeric" value="${l.units || ""}"><button data-d="1" data-f="units">+</button></div>
     </div>`;
   }).join("") || `<div class="empty">לא נמצאו פריטים</div>`;
   $("#more").innerHTML = list.length > limit ? `<div class="row" style="justify-content:center;margin:14px"><button id="mb">עוד ${list.length - limit} פריטים</button></div>` : "";
@@ -355,10 +354,10 @@ function showCart() {
       <button class="pri" id="send">שליחה לאישור</button>
       <a href="#catalog">חזרה לקטלוג להוספת פריטים</a>
     </aside>
-    <div class="cartmain"><table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">יחידות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th>${canDiscount() ? '<th class="num">הנחה %</th>' : ""}<th class="num">סכום</th><th></th></tr></thead><tbody>
+    <div class="cartmain"><table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th>${canDiscount() ? '<th class="num">הנחה %</th>' : ""}<th class="num">סכום</th><th></th></tr></thead><tbody>
       ${entries.map(([k, l]) => { const it = itemByKey(k); const u = lineUnits(it, l); return `<tr>
         <td>${esc(it.name)}<div class="mut">${esc(it.sort_name)} · ${esc(k)}</div></td>
-        <td class="num">${l.packs || ""}</td><td class="num">${l.units || ""}</td><td class="num">${u}</td>
+        <td class="num">${l.packs || ""}</td><td class="num">${u}</td>
         <td class="num">${money(priceOf(it))}</td>${canDiscount() ? `<td class="num"><input class="disc" data-disc="${esc(k)}" inputmode="decimal" value="${l.disc || ""}" placeholder="0"></td>` : ""}<td class="num">${money(lineNet(it, l))}</td>
         <td><button class="link" data-del="${esc(k)}">הסרה</button></td></tr>`; }).join("")}
       <tr><th colspan="${canDiscount() ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num">${money(sum)}</th><th></th></tr></tbody></table>
@@ -454,11 +453,11 @@ async function showOrder(id) {
       ${o.reject_reason ? `<div style="grid-column:1/-1;color:var(--bad)">סיבת דחייה: ${esc(o.reject_reason)}</div>` : ""}
     </div>
     <h2>שורות</h2>
-    <table id="lt"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">יחידות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th><th class="num">הנחה %</th><th class="num">סכום</th></tr></thead><tbody>
+    <table id="lt"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th><th class="num">הנחה %</th><th class="num">סכום</th></tr></thead><tbody>
       ${(lines || []).map((l) => { const it = itemByKey(l.item_key); const u = lineUnits(it, l); const net = u * Number(l.price) * (1 - Number(l.discount_pct || 0) / 100); sum += net; return `<tr data-l="${l.id}">
         <td>${esc(l.item_name)}<div class="mut">${esc(l.item_key)} · ${esc(it?.barcode || "")}</div></td>
         <td class="num">${canEdit ? `<input data-f="packs" value="${l.packs}" style="width:70px">` : l.packs}</td>
-        <td class="num">${canEdit ? `<input data-f="units" value="${l.units}" style="width:70px">` : l.units}</td>
+        
         <td class="num">${u}</td><td class="num">${money(l.price)}</td>
         <td class="num">${canEdit && canDiscount() ? `<input data-f="discount_pct" value="${Number(l.discount_pct || 0) || ""}" placeholder="0" style="width:60px">` : (Number(l.discount_pct) ? l.discount_pct + "%" : "")}</td>
         <td class="num">${money(net)}</td></tr>`; }).join("")}
@@ -473,7 +472,7 @@ async function showOrder(id) {
   $("#pr").onclick = () => print();
   if ($("#sv")) $("#sv").onclick = async () => {
     for (const tr of document.querySelectorAll("#lt tr[data-l]")) {
-      const packs = Number(tr.querySelector("[data-f=packs]").value) || 0, units = Number(tr.querySelector("[data-f=units]").value) || 0;
+      const packs = Number(tr.querySelector("[data-f=packs]").value) || 0, units = Number(tr.querySelector("[data-f=units]")?.value ?? 0) || 0;
       const dEl = tr.querySelector("[data-f=discount_pct]"); const upd = { packs, units }; if (dEl) upd.discount_pct = Math.min(100, Math.max(0, Number(dEl.value) || 0));
       const { error } = packs || units ? await sb.from("order_lines").update(upd).eq("id", tr.dataset.l) : await sb.from("order_lines").delete().eq("id", tr.dataset.l);
       if (error) return toast("השמירה נכשלה: " + error.message);
