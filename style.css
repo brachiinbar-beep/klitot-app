@@ -380,3 +380,37 @@ header[hidden]{display:none!important}
 .item:hover{border-color:#fda4af!important;border-top-color:var(--red)!important}
 .item.inCart{border-color:#4ade80!important;border-top-color:#16a34a!important}
 .item .pic{border:1px solid #d5dde8!important}
+
+
+
+/* ליקוט וחשבוניות */
+.pickrow{display:flex;gap:12px;align-items:center;padding:14px;margin-bottom:8px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-decoration:none}
+.pickrow .mut,.pickrow .warntxt{display:block}
+.warntxt{color:var(--bad);font-weight:700}
+.big{width:100%;padding:14px;margin-top:10px;font-size:18px}
+.pline{display:flex;gap:12px;align-items:flex-start;padding:12px;margin-bottom:8px;border:2px solid var(--line);border-radius:12px;background:#fff}
+.pline>.grow{min-width:0;overflow-wrap:anywhere}
+.pline.full{border-color:#5a9e3a;background:#f1f9ec}
+.pline.part{border-color:#d97706;background:#fff7e8}
+.pline .ord{margin:6px 0;font-size:18px}
+.pline .res{font-weight:700;margin-bottom:6px}
+.pline button{min-height:44px}
+.pline .okb{background:#5a9e3a;border-color:#5a9e3a;color:#fff;font-weight:700}
+.pline .partial{margin-top:8px;align-items:flex-end}
+.pline .partial[hidden]{display:none}
+.pline .partial label{width:90px}
+.pickbar{position:sticky;bottom:0;display:flex;gap:10px;align-items:center;padding:12px;background:#fff;border-top:2px solid var(--line);z-index:4}
+.card.inv{margin-bottom:10px;display:grid;gap:6px}
+.debt{margin:12px 0;text-align:center}
+.debt .v{font-size:36px;font-weight:700}
+.debt .v.owe{color:var(--bad)}
+.cr{color:var(--ok)}
+.track{display:flex;justify-content:space-between;gap:4px;font-size:13px;text-align:center;color:var(--mut)}
+.track div{flex:1;min-width:0}
+.track i{display:block;width:30px;height:30px;line-height:30px;margin:0 auto 4px;border-radius:50%;background:#e2e8f0;font-style:normal;font-weight:700}
+.track .on{color:var(--ink);font-weight:700}
+.track .on i{background:var(--ok);color:#fff}
+.arr{margin:12px 0;font-size:18px;text-align:center}
+.note{margin-bottom:10px}
+.note .body{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#nf{display:grid;gap:10px;margin-bottom:14px}

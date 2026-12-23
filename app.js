@@ -7,8 +7,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => (Number(n) || 0).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const view = $("#view");
-const ROLE_HE = { admin: "מנהלת", approver: "מאשר", agent: "סוכן", customer: "לקוח", uploader: "מעלה מסמכים", picker: "מלקט" };
-const STATUS_CLASS = { "ממתין לאישור": "wait", "מאושר": "ok", "יוצא לחשבשבת": "ok", "נקלט": "ok", "נדחה": "bad", "בוטל": "bad" };
+const ROLE_HE = { admin: "מנהלת", approver: "מאשר", agent: "סוכן", customer: "לקוח", uploader: "מעלה מסמכים", picker: "מלקט", connector: "חיבור לחשבשבת" };
+const STATUS_CLASS = { "ממתין לאישור": "wait", "מאושר": "ok", "בליקוט": "wait", "לוקט": "wait", "אושר לחשבונית": "ok", "יוצא לחשבשבת": "ok", "נקלט": "ok", "נדחה": "bad", "בוטל": "bad" };
 
 let me = null;          // { id, email, role, full_name, agent_no, customer_account }
 let items = [];         // catalog
@@ -67,6 +67,7 @@ function installBox() {
   if (IS_IOS) return `<div class="mut dlhelp">📲 להתקנה באייפון: כפתור השיתוף ← "הוספה למסך הבית"</div>`;
   return `<a class="link" href="inbar.apk" download>📲 הורדת האפליקציה לאנדרואיד</a>`;
 }
+const IN_WEBVIEW = navigator.userAgent.includes("; wv");
 const isStaff = () => me && (me.role === "admin" || me.role === "approver");
 const itemByKey = (k) => items.find((i) => i.item_key === k);
 const lineUnits = (it, l) => (Number(l.packs) || 0) * (Number(it?.pack_qty) || 0) + (Number(l.units) || 0);
@@ -83,6 +84,7 @@ async function boot() {
   if (NEED_PW) { history.replaceState(null, "", location.pathname + "#reset"); }
   $("#who").textContent = `${me.full_name} · ${ROLE_HE[me.role] || ""}`;
   await loadData();
+  hasDocs = !!(await sb.from("customer_balances").select("account").limit(1)).data?.length;
   await loadCustPrices(); // אחרי שרשימת הסניפים ידועה
   buildNav();
   addEventListener("hashchange", route);
@@ -147,11 +149,13 @@ async function loadData() {
 
 /* ---------- nav / routing ---------- */
 function buildNav() {
-  const links = [["#home", "ראשי"], ["#catalog", "קטלוג והזמנה"], ["#orders", isStaff() ? "כל ההזמנות" : "ההזמנות שלי"]];
-  if (isStaff()) links.push(["#approve", "לאישור"], ["#export", "לחשבשבת"]);
+  const links = me.role === "picker" ? [["#picking", "ליקוט"]] : [["#home", "ראשי"], ["#catalog", "קטלוג והזמנה"], ["#orders", isStaff() ? "כל ההזמנות" : "ההזמנות שלי"]];
+  if (hasDocs || isStaff()) links.push(["#docs", me.role === "customer" ? "החשבוניות שלי" : "חשבוניות וחוב"]);
+  if (me.role === "agent" || isStaff()) links.push(["#notes", isStaff() ? "הערות סוכנים" : "הערות למשרד"]);
+  if (isStaff()) links.push(["#approve", "לאישור"], ["#picking", "ליקוט"], ["#invoices", "אישור חשבוניות"]);
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
-  $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${t}${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : ""}</a>`).join("");
-  if (isStaff()) refreshPending();
+  $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${t}${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
+  if (isStaff()) { refreshPending(); refreshNotes(); }
   updateCartIcon();
 }
 function updateCartIcon() {
@@ -165,12 +169,15 @@ async function refreshPending() {
   const b = $("#pendN"); if (b) { b.hidden = !count; b.textContent = count || ""; }
 }
 function route() {
-  const h = location.hash || "#home";
+  let h = location.hash || "#home";
+  if (me.role === "picker" && h !== "#reset" && !h.startsWith("#pick")) h = "#picking"; // מלקט רואה רק ליקוט
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", h.startsWith(a.dataset.h)));
   if (h === "#reset") return showReset();
+  if (h.startsWith("#pick/")) { window.scrollTo(0, 0); return showPick(Number(h.split("/")[1])); }
+  if (h.startsWith("#doc/")) { window.scrollTo(0, 0); return showDoc(Number(h.split("/")[1])); }
   if (h.startsWith("#order/")) return showOrder(Number(h.split("/")[1]));
   window.scrollTo(0, 0);
-  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#export": showExport, "#users": showUsers, "#cart": showCart }[h] || showHome)();
+  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#cart": showCart }[h] || showHome)();
 }
 function showReset() {
   view.innerHTML = `<form class="login card" id="rf"><h1>סיסמה חדשה</h1>
@@ -215,7 +222,7 @@ async function showHome() {
   const appr = list.filter((o) => o.status === "מאושר").length;
   $("#tiles").insertAdjacentHTML("afterbegin", `
     <a class="tile" href="${isStaff() ? "#approve" : "#orders"}"><div class="t">ממתינות לאישור</div><div class="v ${pend ? "warnv" : ""}">${pend}</div></a>
-    ${isStaff() ? `<a class="tile" href="#export"><div class="t">מאושרות לחשבשבת</div><div class="v">${appr}</div></a>` : ""}
+    ${isStaff() ? `<a class="tile" href="#picking"><div class="t">מאושרות, מחכות לליקוט</div><div class="v">${appr}</div></a>` : ""}
     <a class="tile" href="#orders"><div class="t">הזמנות החודש</div><div class="v">${month.length}</div></a>`);
   const sums = await orderSums(list.slice(0, 6).map((o) => o.id));
   $("#recent").innerHTML = list.length ? list.slice(0, 6).map((o) => `<a class="mini" href="#order/${o.id}"><span class="oid">#${o.id}</span><span class="grow">${esc(o.customer_name)}<span class="mut"> · ${new Date(o.created_at).toLocaleDateString("he-IL")}</span></span><b>₪${money(sums[o.id])}</b><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.status)}</span></a>`).join("")
@@ -411,16 +418,16 @@ async function sendOrder() {
 
 /* ---------- orders ---------- */
 async function fetchOrders(status) {
-  let q = sb.from("orders").select("id,customer_account,customer_name,agent_no,status,created_at,notes,delivery_date").order("created_at", { ascending: false }).limit(300);
+  let q = sb.from("orders").select("id,customer_account,customer_name,agent_no,status,created_at,notes,delivery_date,arrival_date,arrival_note,ship_status").order("created_at", { ascending: false }).limit(300);
   if (status) q = q.eq("status", status);
   const { data, error } = await q; if (error) { toast(error.message); return []; }
   return data;
 }
 async function orderSums(ids) {
   if (!ids.length) return {};
-  const { data } = await sb.from("order_lines").select("order_id,item_key,packs,units,price,discount_pct").in("order_id", ids);
+  const { data } = await sb.from("order_lines").select("order_id,item_key,packs,units,picked_packs,picked_units,price,discount_pct").in("order_id", ids);
   const s = {};
-  for (const l of data || []) { const it = itemByKey(l.item_key); s[l.order_id] = (s[l.order_id] || 0) + lineUnits(it, l) * Number(l.price || 0) * (1 - Number(l.discount_pct || 0) / 100); }
+  for (const l of data || []) { const it = itemByKey(l.item_key); const q = l.picked_units != null ? { packs: l.picked_packs, units: l.picked_units } : l; s[l.order_id] = (s[l.order_id] || 0) + lineUnits(it, q) * Number(l.price || 0) * (1 - Number(l.discount_pct || 0) / 100); }
   return s;
 }
 function ordersTable(list, sums) {
@@ -428,7 +435,7 @@ function ordersTable(list, sums) {
   return `<table><thead><tr><th>מס'</th><th>תאריך</th><th>לקוח</th><th>סוכן</th><th class="num">סכום</th><th>סטטוס</th></tr></thead><tbody>
     ${list.map((o) => `<tr class="click" data-o="${o.id}"><td>${o.id}</td><td>${new Date(o.created_at).toLocaleDateString("he-IL")}</td>
       <td>${esc(o.customer_name)}<div class="mut">${esc(o.customer_account)}</div></td><td>${o.agent_no ?? ""}</td>
-      <td class="num">${money(sums[o.id])}</td><td><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.status)}</span></td></tr>`).join("")}</tbody></table>`;
+      <td class="num">${money(sums[o.id])}</td><td><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.ship_status || o.status)}</span>${o.arrival_date && o.ship_status !== "נמסר" ? `<div class="mut">מגיע ${esc(arrivalText(o))}</div>` : ""}</td></tr>`).join("")}</tbody></table>`;
 }
 async function showOrders() {
   view.innerHTML = `<div class="row"><h1 class="grow">${isStaff() ? "כל ההזמנות" : "ההזמנות שלי"}</h1>
@@ -451,6 +458,7 @@ async function showOrder(id) {
   const { data: lines } = await sb.from("order_lines").select("*").eq("order_id", id).order("id");
   const canEdit = isStaff() ? ["ממתין לאישור", "מאושר"].includes(o.status) : (o.created_by === me.id && o.status === "ממתין לאישור");
   const c = customers.find((x) => x.account === o.customer_account);
+  const picked = ["לוקט", "אושר לחשבונית", "יוצא לחשבשבת", "נקלט"].includes(o.status) && (lines || []).some((l) => l.picked_units != null);
   let sum = 0;
   view.innerHTML = `<div class="row"><h1 class="grow">הזמנה ${o.id}</h1><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.status)}</span></div>
     <div class="card grid2">
@@ -459,20 +467,22 @@ async function showOrder(id) {
       <div><div class="mut">נוצרה</div>${new Date(o.created_at).toLocaleString("he-IL")}</div>
       <div><div class="mut">אספקה רצויה</div>${o.delivery_date ? new Date(o.delivery_date).toLocaleDateString("he-IL") : "—"}</div>
       ${o.notes ? `<div style="grid-column:1/-1"><div class="mut">הערות</div>${esc(o.notes)}</div>` : ""}
+      ${o.hash_doc_no ? `<div><div class="mut">חשבונית</div><b>${esc(o.hash_doc_no)}</b></div>` : ""}
       ${o.reject_reason ? `<div style="grid-column:1/-1;color:var(--bad)">סיבת דחייה: ${esc(o.reject_reason)}</div>` : ""}
     </div>
+    ${trackHtml(o)}
     <h2>שורות</h2>
-    <table id="lt"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th><th class="num">הנחה %</th><th class="num">סכום</th></tr></thead><tbody>
-      ${(lines || []).map((l) => { const it = itemByKey(l.item_key); const u = lineUnits(it, l); const net = u * Number(l.price) * (1 - Number(l.discount_pct || 0) / 100); sum += net; return `<tr data-l="${l.id}">
+    <table id="lt"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th>${picked ? '<th class="num">נאסף יח\'</th>' : ""}<th class="num">מחיר</th><th class="num">הנחה %</th><th class="num">סכום</th></tr></thead><tbody>
+      ${(lines || []).map((l) => { const it = itemByKey(l.item_key); const u = lineUnits(it, l); const pu = picked ? lineUnits(it, { packs: l.picked_packs, units: l.picked_units }) : u; const net = pu * Number(l.price) * (1 - Number(l.discount_pct || 0) / 100); sum += net; return `<tr data-l="${l.id}">
         <td>${esc(l.item_name)}<div class="mut">${esc(l.item_key)} · ${esc(it?.barcode || "")}</div></td>
         <td class="num">${canEdit ? `<input data-f="packs" value="${l.packs}" style="width:70px">` : l.packs}</td>
-        
-        <td class="num">${u}</td><td class="num">${money(l.price)}</td>
+        <td class="num">${u}</td>${picked ? `<td class="num" ${pu < u ? 'style="color:var(--bad);font-weight:700"' : ""}>${pu}</td>` : ""}<td class="num">${money(l.price)}</td>
         <td class="num">${canEdit && canDiscount() ? `<input data-f="discount_pct" value="${Number(l.discount_pct || 0) || ""}" placeholder="0" style="width:60px">` : (Number(l.discount_pct) ? l.discount_pct + "%" : "")}</td>
         <td class="num" data-lnet>${money(net)}</td></tr>`; }).join("")}
-      <tr><th colspan="6">סה"כ לפני מע"מ</th><th class="num" id="osum">${money(sum)}</th></tr></tbody></table>
+      <tr><th colspan="${picked ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num" id="osum">${money(sum)}</th></tr></tbody></table>
     <div class="row" style="margin-top:14px" id="acts"></div>`;
   const acts = $("#acts");
+  if ($("#asv")) $("#asv").onclick = async () => { const { error } = await sb.from("orders").update({ arrival_date: $("#ad").value || null, arrival_note: $("#an").value.trim(), ship_status: $("#as").value }).eq("id", id); if (error) return toast(error.message); toast("המועד נשמר והלקוח רואה אותו"); showOrder(id); };
   if (canEdit) acts.insertAdjacentHTML("beforeend", `<button id="sv">שמירת כמויות</button>`);
   if (isStaff() && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="pri" id="ap">אישור</button><input id="rr" placeholder="סיבת דחייה" style="max-width:260px"><button class="bad" id="rj">דחייה</button>`);
   if (!isStaff() && o.created_by === me.id && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="bad" id="cn">ביטול ההזמנה</button>`);
@@ -500,32 +510,283 @@ async function showOrder(id) {
   if ($("#cn")) $("#cn").onclick = async () => { if (!confirmTwice($("#cn"))) return; const { error } = await sb.from("orders").update({ status: "בוטל" }).eq("id", id); if (error) return toast(error.message); showOrder(id); };
 }
 
-/* ---------- export to Hashavshevet (manual for now) ---------- */
-async function showExport() {
-  if (!isStaff()) return showCatalog();
-  view.innerHTML = `<h1>הזמנות מאושרות לקליטה בחשבשבת</h1>
-    <p class="mut">עד שהסוכן על השרת יהיה מוכן: מורידים קובץ, קולטים בחשבשבת, ומסמנים "נקלט".</p><div id="ol">טוען…</div>`;
-  const list = await fetchOrders("מאושר");
-  $("#ol").innerHTML = ordersTable(list, await orderSums(list.map((o) => o.id))) +
-    (list.length ? `<div class="row" style="margin-top:14px"><button class="pri" id="dl">הורדת קובץ (CSV)</button><button id="mk">סימון "נקלט"</button></div>` : "");
-  view.onclick = (e) => { const r = e.target.closest("tr[data-o]"); if (r) location.hash = `#order/${r.dataset.o}`; };
-  if (!list.length) return;
-  $("#dl").onclick = async () => {
-    const { data: lines } = await sb.from("order_lines").select("*").in("order_id", list.map((o) => o.id)).order("order_id");
-    const rows = [["מס הזמנה", "חשבון לקוח", "שם לקוח", "סוכן", "מפתח פריט", "ברקוד", "שם פריט", "אריזות", "יחידות", "סה\"כ יחידות", "מחיר", "הנחה %", "סכום", "הערות"]];
-    for (const l of lines || []) {
-      const o = list.find((x) => x.id === l.order_id); const it = itemByKey(l.item_key); const u = lineUnits(it, l);
-      rows.push([l.order_id, o.customer_account, o.customer_name, o.agent_no ?? "", l.item_key, it?.barcode || "", l.item_name, l.packs, l.units, u, l.price, Number(l.discount_pct || 0), (u * l.price * (1 - Number(l.discount_pct || 0) / 100)).toFixed(2), o.notes || ""]);
+/* ---------- picking ---------- */
+const canPick = () => me && (me.role === "picker" || isStaff());
+const canInvoice = () => isStaff() && me.can_invoice;
+const rpcErr = (e) => toast(e.message || "הפעולה נכשלה, נסו שוב");
+// פרטי הפריט מגיעים עם השורה, כדי שגם פריט שכבר לא בקטלוג יחושב נכון
+const LINE_COLS = "*,items(item_key,pack_qty,barcode,sort_name,category,image_url)";
+const qtyText = (p, u) => [Number(p) ? `${Number(p)} אריזות` : "", Number(u) ? `${Number(u)} יחידות` : ""].filter(Boolean).join(" + ") || "0";
+const orderedUnits = (l) => Number(l.packs) * (Number(l.items?.pack_qty) || 0) + Number(l.units);
+const pickedUnits = (l) => Number(l.picked_packs || 0) * (Number(l.items?.pack_qty) || 0) + Number(l.picked_units || 0);
+const isMarked = (l) => l.picked_units != null;
+const noPack = (l) => !(Number(l.items?.pack_qty) > 0) && Number(l.packs) > 0;
+const isFull = (l) => isMarked(l) && (noPack(l) ? pickedUnits(l) > 0 : pickedUnits(l) === orderedUnits(l));
+async function linesOf(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 20) {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from("order_lines").select(LINE_COLS).in("order_id", ids.slice(i, i + 20)).order("id").range(from, from + 999);
+      if (error) throw error;
+      out.push(...data); if (data.length < 1000) break;
     }
-    const csv = "\ufeff" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = `הזמנות עינבר ${new Date().toLocaleDateString("he-IL").replace(/\./g, "-")}.csv`; a.click();
+  }
+  return out;
+}
+async function ordersIn(statuses) {
+  const { data, error } = await sb.from("orders").select("*").in("status", statuses).order("approved_at").order("id").limit(300);
+  if (error) throw error;
+  return data;
+}
+async function showPicking() {
+  if (!canPick()) return showHome();
+  view.innerHTML = `<div class="row"><h1 class="grow">ליקוט</h1><button id="rf">רענון</button></div><div id="pl">טוען…</div>`;
+  $("#rf").onclick = showPicking;
+  try {
+    const list = await ordersIn(["מאושר", "בליקוט"]);
+    const lines = await linesOf(list.map((o) => o.id));
+    if (!$("#pl")) return;
+    const mine = list.filter((o) => o.status === "בליקוט" && o.picker_id === me.id), free = list.filter((o) => o.status === "מאושר"), other = list.filter((o) => o.status === "בליקוט" && o.picker_id !== me.id);
+    const row = (o) => { const ls = lines.filter((l) => l.order_id === o.id); const dn = ls.filter(isMarked).length;
+      return `<a class="pickrow" href="#pick/${o.id}"><span class="oid">#${o.id}</span><span class="grow"><b>${esc(o.customer_name)}</b><span class="mut">${o.delivery_date ? `אספקה ${new Date(o.delivery_date).toLocaleDateString("he-IL")} · ` : ""}${ls.length} שורות${dn ? ` · סומנו ${dn}` : ""}</span>${o.return_reason ? `<span class="warntxt">הוחזר מהמשרד: ${esc(o.return_reason)}</span>` : ""}</span><span>←</span></a>`; };
+    const sec = (t, a) => (a.length ? `<h2>${t} (${a.length})</h2>${a.map(row).join("")}` : "");
+    $("#pl").innerHTML = sec("אצלי בליקוט", mine) + sec("מחכות לליקוט", free) + sec("אצל מלקט אחר", other) || `<div class="empty">אין הזמנות לליקוט</div>`;
+  } catch (e) { if ($("#pl")) $("#pl").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`; }
+}
+async function showPick(id) {
+  if (!canPick()) return showHome();
+  view.innerHTML = "טוען…"; view.onclick = null; view.onchange = null;
+  const { data: o } = await sb.from("orders").select("*").eq("id", id).single();
+  if (!o) { view.innerHTML = `<div class="empty">ההזמנה לא נמצאה</div>`; return; }
+  let lines; try { lines = await linesOf([id]); } catch (e) { return rpcErr(e); }
+  const cat = (l) => l.items?.category || "שונות";
+  lines.sort((a, b) => (CAT_ORDER.indexOf(cat(a)) + 1 || 99) - (CAT_ORDER.indexOf(cat(b)) + 1 || 99) || (a.items?.sort_name || "").localeCompare(b.items?.sort_name || "", "he") || a.item_name.localeCompare(b.item_name, "he"));
+  const edit = o.status === "בליקוט" && (o.picker_id === me.id || isStaff());
+  view.innerHTML = `<div class="row"><h1 class="grow">ליקוט הזמנה ${o.id}</h1><a href="#picking">לכל ההזמנות</a></div>
+    <div class="card"><b>${esc(o.customer_name)}</b>${o.delivery_date ? `<div class="mut">אספקה ${new Date(o.delivery_date).toLocaleDateString("he-IL")}</div>` : ""}${o.notes ? `<div>הערה: ${esc(o.notes)}</div>` : ""}${o.return_reason ? `<div class="warntxt">הוחזר מהמשרד: ${esc(o.return_reason)}</div>` : ""}
+      ${o.status === "מאושר" ? `<button class="pri big" id="ps">התחלת ליקוט</button>` : edit ? "" : `<div class="mut">${o.status === "בליקוט" ? "ההזמנה בליקוט אצל מלקט אחר" : "מצב: " + esc(o.status)}</div>`}</div>
+    <div id="pls"></div>
+    ${edit ? `<div class="pickbar"><span class="grow" id="pp"></span><button id="prl">שחרור</button><button class="pri" id="pf">סיום ליקוט</button></div>` : ""}`;
+  const html = (l) => {
+    const st = !isMarked(l) ? "" : isFull(l) ? "full" : "part"; const it = { item_key: l.item_key, sort_name: l.items?.sort_name, image_url: l.items?.image_url };
+    return `<div class="pline ${st}" data-l="${l.id}">${thumb(it, 64)}<div class="grow"><b>${esc(l.item_name)}</b><div class="mut">${esc(l.items?.sort_name || "")} · ${esc(l.items?.barcode || "בלי ברקוד")} · מפתח ${esc(l.item_key)}</div>
+      <div class="ord">להביא: <b>${qtyText(l.packs, l.units)}</b>${Number(l.items?.pack_qty) ? ` <span class="mut">(${Number(l.items.pack_qty)} באריזה)</span>` : ""}</div>
+      ${noPack(l) ? `<div class="warntxt">לא רשום כמה יש באריזה. לספור ולרשום ביחידות.</div>` : ""}
+      ${isMarked(l) ? `<div class="res">${st === "full" ? "✔ נאסף" : pickedUnits(l) ? `נאסף חלק: ${qtyText(l.picked_packs, l.picked_units)}` : "✖ חסר"}</div>` : ""}
+      ${edit ? `<div class="row">${noPack(l) ? "" : `<button class="okb" data-a="all">נאסף הכל</button>`}<button class="bad" data-a="none">חסר</button><button data-a="part">כמות אחרת</button></div>
+      <div class="row partial" hidden>${noPack(l) || !Number(l.items?.pack_qty) ? "" : `<label>אריזות<input data-q="packs" inputmode="numeric" value="${isMarked(l) ? Number(l.picked_packs) : ""}"></label>`}<label>יחידות<input data-q="units" inputmode="numeric" value="${isMarked(l) ? Number(l.picked_units) : ""}"></label><button class="pri" data-a="save">שמירה</button></div>` : ""}</div></div>`;
   };
-  $("#mk").onclick = async () => {
-    if (!confirmTwice($("#mk"))) return;
-    const { error } = await sb.from("orders").update({ status: "נקלט", export_batch: new Date().toISOString() }).in("id", list.map((o) => o.id));
-    if (error) return toast(error.message); toast("סומן"); showExport();
+  const draw = () => {
+    let g = ""; $("#pls").innerHTML = lines.map((l) => (cat(l) !== g ? `<h2>${esc((g = cat(l)))}</h2>` : "") + html(l)).join("");
+    prog();
   };
+  const prog = () => { if (!edit) return; const n = lines.filter(isMarked).length; $("#pp").textContent = `סומנו ${n} מתוך ${lines.length}`; $("#pf").disabled = n < lines.length; };
+  draw();
+  if ($("#ps")) $("#ps").onclick = async () => { $("#ps").disabled = true; const { error } = await sb.rpc("pick_start", { p_order: id }); if (error) rpcErr(error); showPick(id); };
+  if (!edit) return;
+  $("#pls").onclick = async (e) => {
+    const b = e.target.closest("button[data-a]"); if (!b) return;
+    const el = b.closest(".pline"), l = lines.find((x) => String(x.id) === el.dataset.l), act = b.dataset.a;
+    if (act === "part") { const p = el.querySelector(".partial"); p.hidden = !p.hidden; if (!p.hidden) p.querySelector("input").focus(); return; }
+    let packs = 0, units = 0;
+    if (act === "all") { packs = Number(l.packs); units = Number(l.units); }
+    if (act === "save") {
+      const v = [...el.querySelectorAll("input[data-q]")].map((i) => [i.dataset.q, i.value.trim()]);
+      if (v.every(([, x]) => x === "") || v.some(([, x]) => x !== "" && !/^\d+(\.\d+)?$/.test(x))) return toast("צריך לרשום כמות במספרים");
+      const q = Object.fromEntries(v); packs = Number(q.packs || 0); units = Number(q.units || 0);
+    }
+    el.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    const { error } = await sb.rpc("pick_line", { p_line: l.id, p_packs: packs, p_units: units, p_note: "" });
+    if (error) rpcErr(error); else { l.picked_packs = packs; l.picked_units = units; }
+    if (!el.isConnected) return;
+    el.outerHTML = html(l); prog();
+  };
+  $("#prl").onclick = async () => { if (!confirmTwice($("#prl"))) return; const { error } = await sb.rpc("pick_release", { p_order: id, p_reason: "" }); if (error) return rpcErr(error); toast("ההזמנה שוחררה"); location.hash = "#picking"; };
+  $("#pf").onclick = async () => {
+    if (!confirmTwice($("#pf"))) return; $("#pf").disabled = true;
+    const { error } = await sb.rpc("pick_finish", { p_order: id }); if (error) { rpcErr(error); return showPick(id); }
+    toast("הליקוט הסתיים ועבר לאישור חשבונית"); location.hash = "#picking";
+  };
+}
+
+/* ---------- invoice approval + transfer to Hashavshevet ---------- */
+async function showInvoices() {
+  if (!isStaff()) return showHome();
+  view.innerHTML = `<div class="row"><h1 class="grow">אישור חשבוניות</h1><button id="rf">רענון</button></div>${canInvoice() ? "" : `<p class="mut">צפייה בלבד. רק מי שמוגדר כמאשר חשבוניות יכול לאשר.</p>`}<div id="il">טוען…</div>`;
+  view.onclick = null; view.onchange = null; $("#rf").onclick = showInvoices;
+  let list, lines;
+  try { list = await ordersIn(["לוקט", "אושר לחשבונית", "יוצא לחשבשבת"]); lines = await linesOf(list.map((o) => o.id)); }
+  catch (e) { if ($("#il")) $("#il").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`; return; }
+  if (!$("#il")) return;
+  const net = (l) => pickedUnits(l) * Number(l.price) * (1 - Number(l.discount_pct || 0) / 100);
+  const card = (o) => {
+    const ls = lines.filter((l) => l.order_id === o.id), short = ls.filter((l) => !isFull(l)), zero = ls.filter((l) => pickedUnits(l) > 0 && !(Number(l.price) > 0));
+    return `<div class="card inv" data-o="${o.id}"><div class="row"><a class="grow" href="#order/${o.id}"><b>#${o.id} · ${esc(o.customer_name)}</b></a><b>₪${money(ls.reduce((s, l) => s + net(l), 0))}</b><span class="mut">לפני מע"מ</span></div>
+      <div class="mut">חשבון ${esc(o.customer_account || "חסר!")} · סוכן ${o.agent_no ?? "—"} · ${ls.length} שורות</div>
+      ${o.export_error ? `<div class="warntxt">${esc(o.export_error)}</div>` : ""}
+      ${zero.length ? `<div class="warntxt">מחיר 0: ${zero.map((l) => esc(l.item_name)).join(", ")}</div>` : ""}
+      ${short.length ? `<details open><summary>חסרים (${short.length})</summary>${short.map((l) => `<div>${esc(l.item_name)}: הוזמן ${qtyText(l.packs, l.units)}, נאסף ${qtyText(l.picked_packs, l.picked_units)}</div>`).join("")}</details>` : `<div class="mut">הכל נאסף</div>`}
+      <div class="row">${o.status === "לוקט" ? `${canInvoice() ? `<button class="pri" data-a="ok">אישור חשבונית</button>` : ""}<input data-r placeholder="סיבה להחזרה לליקוט" style="max-width:240px"><button class="bad" data-a="back">החזרה לליקוט</button>`
+        : canInvoice() ? `<input data-doc placeholder="מספר חשבונית" style="max-width:170px"><button data-a="done">נקלט בחשבשבת</button><button class="bad" data-a="undo">לא נקלט, להחזיר לאישור</button>` : ""}</div></div>`;
+  };
+  const by = (s) => list.filter((o) => o.status === s), sec = (t, a, x = "") => (a.length ? `<h2>${t} (${a.length})</h2>${x}${a.map(card).join("")}` : "");
+  const ap = by("אושר לחשבונית");
+  $("#il").innerHTML = sec("מחכות לאישור חשבונית", by("לוקט"))
+    + sec("אושרו, מחכות למעבר לחשבשבת", ap, `<div class="row" style="margin-bottom:10px"><button id="dl">הורדת קובץ (CSV)</button><span class="mut">לקליטה ידנית, כל עוד התוכנה על השרת לא פועלת</span></div>`)
+    + sec("בהעברה לחשבשבת", by("יוצא לחשבשבת"), `<p class="mut">אם הזמנה נתקעה כאן, לבדוק בחשבשבת אם נקלטה לפני שמחזירים, כדי שלא תצא פעמיים.</p>`) || `<div class="empty">אין הזמנות בשלב הזה</div>`;
+  if ($("#dl")) $("#dl").onclick = () => invoiceCsv(ap, lines);
+  $("#il").onclick = async (e) => {
+    const b = e.target.closest("button[data-a]"); if (!b) return; const c = b.closest("[data-o]"), p_order = Number(c.dataset.o), act = b.dataset.a; let r;
+    if (act === "back") { const v = c.querySelector("[data-r]"); if (!v.value.trim()) { v.focus(); return toast("כתבו סיבה"); } r = ["pick_release", { p_order, p_reason: v.value.trim() }]; }
+    if (act === "done") { const v = c.querySelector("[data-doc]"); if (!v.value.trim()) { v.focus(); return toast("כתבו את מספר החשבונית"); } r = ["invoice_close", { p_order, p_done: true, p_doc: v.value.trim() }]; }
+    if (act === "ok" || act === "undo") { if (!confirmTwice(b)) return; r = act === "ok" ? ["invoice_approve", { p_order }] : ["invoice_close", { p_order, p_done: false, p_doc: "" }]; }
+    b.disabled = true; const { error } = await sb.rpc(...r); if (error) rpcErr(error); else toast("עודכן"); showInvoices();
+  };
+}
+function invoiceCsv(list, lines) {
+  const rows = [["מס הזמנה", "חשבון לקוח", "שם לקוח", "סוכן", "מפתח פריט", "ברקוד", "שם פריט", "אריזות", "יחידות", "סה\"כ יחידות", "מחיר", "הנחה %", "סכום", "הערות"]];
+  for (const o of list) for (const l of lines.filter((x) => x.order_id === o.id && pickedUnits(x) > 0)) {
+    const u = pickedUnits(l);
+    rows.push([o.id, o.customer_account, o.customer_name, o.agent_no ?? "", l.item_key, l.items?.barcode || "", l.item_name, Number(l.picked_packs), Number(l.picked_units), u, l.price, Number(l.discount_pct || 0), (u * l.price * (1 - Number(l.discount_pct || 0) / 100)).toFixed(2), o.notes || ""]);
+  }
+  const csv = "\ufeff" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `חשבוניות עינבר ${new Date().toLocaleDateString("he-IL").replace(/\./g, "-")}.csv`; a.click();
+}
+
+/* ---------- customer invoices + debt (from Hashavshevet) ---------- */
+let docCust = "", hasDocs = false; // הלשונית מופיעה רק אחרי שהגיעו נתונים מחשבשבת
+const KIND_HE = { invoice: "חשבונית", credit: "חשבונית זיכוי" };
+const dmy = (d) => String(d).slice(0, 10).split("-").reverse().join("/");
+async function showDocs() {
+  if (!["customer", "agent"].includes(me.role) && !isStaff()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  const one = me.role === "customer" && !hasBranches();
+  if (one) docCust = customers[0]?.account || me.customer_account || "";
+  else if (!customers.some((c) => c.account === docCust)) docCust = "";
+  view.innerHTML = `<h1>${me.role === "customer" ? "החשבוניות שלי" : "חשבוניות וחוב"}</h1>
+    ${one ? "" : `<div class="card"><label>${me.role === "customer" ? "סניף" : "לקוח: כתבו שם או מספר"}${me.role === "customer" ? "" : `<input id="dq" autocomplete="off" placeholder="חיפוש לקוח">`}<select id="dc"></select></label></div>`}<div id="dl"></div>`;
+  const fill = () => {
+    const w = ($("#dq")?.value || "").trim().split(/\s+/).filter(Boolean);
+    const list = customers.filter((c) => c.account === docCust || w.every((x) => c.name.includes(x) || c.account.includes(x) || (c.city || "").includes(x)));
+    $("#dc").innerHTML = `<option value="">${me.role === "customer" ? "בחרו סניף…" : `בחרו לקוח… (${list.length})`}</option>` + list.map((c) => `<option value="${esc(c.account)}" ${c.account === docCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("");
+  };
+  if (!one) { fill(); if ($("#dq")) $("#dq").oninput = fill; $("#dc").onchange = (e) => { docCust = e.target.value; loadDocs(); }; }
+  loadDocs();
+}
+async function loadDocs() {
+  const acc = docCust, box = $("#dl"); if (!acc) { box.innerHTML = ""; return; }
+  box.innerHTML = "טוען…";
+  const [b, d] = await Promise.all([
+    sb.from("customer_balances").select("*").eq("account", acc),
+    sb.from("customer_docs").select("id,kind,doc_no,doc_date,total").eq("account", acc).order("doc_date", { ascending: false }).order("id", { ascending: false }).limit(500)]);
+  if (acc !== docCust || !box.isConnected) return;
+  if (b.error || d.error) { box.innerHTML = `<div class="empty">הטעינה נכשלה, נסו שוב</div>`; return; }
+  const bal = b.data.reduce((s, x) => s + Number(x.balance), 0), at = b.data.map((x) => x.as_of).sort()[0];
+  box.innerHTML = `<div class="card debt">${b.data.length ? `<div class="mut">${bal > 0 ? "חוב" : bal < 0 ? "יתרת זכות" : "אין חוב"}</div><div class="v ${bal > 0 ? "owe" : ""}">₪${money(Math.abs(bal))}</div><div class="mut">נכון ל־${new Date(at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}</div>` : `<div class="mut">היתרה עוד לא הגיעה מהנהלת החשבונות</div>`}</div>
+    ${d.data.length ? d.data.map((x) => `<a class="pickrow" href="#doc/${x.id}"><span class="grow"><b>${KIND_HE[x.kind]} ${esc(x.doc_no)}</b><span class="mut">${dmy(x.doc_date)}</span></span><b class="${x.kind === "credit" ? "cr" : ""}" dir="ltr">${x.kind === "credit" ? "-" : ""}₪${money(x.total)}</b><span>←</span></a>`).join("") : `<div class="empty">אין חשבוניות להצגה</div>`}`;
+}
+async function showDoc(id) {
+  view.onclick = null; view.onchange = null; view.oninput = null; view.innerHTML = "טוען…";
+  const { data: d } = await sb.from("customer_docs").select("*").eq("id", id).single();
+  if (!d) { view.innerHTML = `<div class="empty">המסמך לא נמצא</div>`; return; }
+  const c = customers.find((x) => x.account === d.account) || { account: d.account, name: "" };
+  view.innerHTML = `<div class="row"><h1 class="grow">${KIND_HE[d.kind]} ${esc(d.doc_no)}</h1><a href="#docs">לכל החשבוניות</a></div>
+    <div class="card"><b>${esc(c.name)}</b> · ${esc(d.account)}<div class="mut">${dmy(d.doc_date)}</div></div>
+    <div class="row" style="margin:12px 0"><button class="pri" id="wa">שליחה בוואטסאפ</button><button id="pdf">הורדת PDF</button></div>
+    <table><thead><tr><th>פריט</th><th class="num">כמות</th><th class="num">מחיר</th><th class="num">הנחה</th><th class="num">סכום</th></tr></thead><tbody>
+    ${d.lines.map((l) => `<tr><td>${esc(l.name)}<div class="mut">${esc(l.item_key)}</div></td><td class="num">${Number(l.qty)}</td><td class="num">${money(l.price)}</td><td class="num">${Number(l.discount_pct) ? Number(l.discount_pct) + "%" : ""}</td><td class="num">${money(l.total)}</td></tr>`).join("")}
+    ${d.net != null ? `<tr><th colspan="4">לפני מע"מ</th><th class="num">${money(d.net)}</th></tr>` : ""}${d.vat != null ? `<tr><th colspan="4">מע"מ</th><th class="num">${money(d.vat)}</th></tr>` : ""}
+    <tr><th colspan="4">סה"כ</th><th class="num">₪${money(d.total)}</th></tr></tbody></table>`;
+  const name = `${KIND_HE[d.kind]} ${d.doc_no}.pdf`.replace(/[\\/:*?"<>|]/g, "-");
+  let blob = null; try { blob = docPdf(d, c); } catch (e) { toast("הכנת ה-PDF נכשלה"); return; } // מוכן מראש: שיתוף חייב לבוא מיד אחרי הלחיצה
+  const save = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+  const viaApp = async (mode) => { const u8 = new Uint8Array(await blob.arrayBuffer()); let s = ""; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); window.InbarApp.pdf(btoa(s), name, mode); };
+  $("#pdf").onclick = () => (window.InbarApp ? viaApp("open") : IN_WEBVIEW ? toast("צריך לעדכן את האפליקציה כדי להוריד PDF") : save());
+  $("#wa").onclick = async () => {
+    if (window.InbarApp) return viaApp("whatsapp");
+    if (IN_WEBVIEW) return toast("צריך לעדכן את האפליקציה כדי לשלוח PDF");
+    const file = new File([blob], name, { type: "application/pdf" });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") { save(); toast("הקובץ ירד. צרפו אותו בוואטסאפ"); } } return; }
+    save(); toast("הקובץ ירד. בחרו איש קשר בוואטסאפ וצרפו אותו"); window.open("https://web.whatsapp.com/", "_blank", "noopener");
+  };
+}
+// PDF בלי ספריות: כל עמוד מצויר כתמונה, וכך העברית תמיד יוצאת נכון
+function docPdf(d, c) {
+  const W = 1240, H = 1754, M = 80, pages = []; let g, y;
+  const X = { name: W - M, qty: 560, price: 430, disc: 290, sum: 200 };
+  const text = (t, x, yy, o = {}) => { g.font = `${o.b ? "700" : "400"} ${o.s || 26}px Heebo, Arial, sans-serif`; g.textAlign = o.a || "right"; g.direction = o.ltr ? "ltr" : "rtl"; g.fillStyle = o.c || "#111"; g.fillText(t, x, yy); };
+  const line = (yy, c2 = "#bbb") => { g.fillStyle = c2; g.fillRect(M, yy, W - 2 * M, 2); };
+  const wrap = (t, w) => { g.font = "400 26px Heebo, Arial, sans-serif"; const out = []; let cur = ""; for (const p of String(t).split(/\s+/)) { if (cur && g.measureText(cur + " " + p).width > w) { out.push(cur); cur = p; } else cur = cur ? cur + " " + p : p; } out.push(cur); return out.slice(0, 3); };
+  const head = () => { text("פריט", X.name, y, { b: 1 }); text("כמות", X.qty, y, { b: 1 }); text("מחיר", X.price, y, { b: 1 }); text("הנחה", X.disc, y, { b: 1 }); text("סכום", X.sum, y, { b: 1 }); line(y + 14, "#444"); y += 54; };
+  const page = () => { const cv = document.createElement("canvas"); cv.width = W; cv.height = H; g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); pages.push(cv); y = 110; };
+  page();
+  text('ענבר שיווק והפצה בע"מ', W - M, y, { b: 1, s: 38 }); y += 70;
+  text(`${KIND_HE[d.kind]} מס' ${d.doc_no}`, W - M, y, { b: 1, s: 46 }); text(dmy(d.doc_date), M, y, { a: "left", ltr: 1, s: 30 }); y += 44;
+  text("העתק לעיון, אינו מסמך מקור", W - M, y, { s: 24, c: "#777" }); y += 60;
+  text(`לכבוד: ${c.name || ""}`, W - M, y, { b: 1, s: 30 }); y += 42;
+  text(`חשבון ${d.account}${c.address ? " · " + c.address : ""}${c.city ? " · " + c.city : ""}`, W - M, y); y += 70; head();
+  for (const l of d.lines) {
+    const nm = wrap(l.name || l.item_key, X.name - X.qty - 20); if (y + nm.length * 34 > H - 150) { page(); head(); }
+    text(String(Number(l.qty)), X.qty, y, { ltr: 1 }); text(money(l.price), X.price, y, { ltr: 1 }); if (Number(l.discount_pct)) text(Number(l.discount_pct) + "%", X.disc, y, { ltr: 1 }); text(money(l.total), X.sum, y, { ltr: 1 });
+    for (const t of nm) { text(t, X.name, y); y += 34; } line(y - 16, "#e5e5e5"); y += 22;
+  }
+  if (y > H - 300) page();
+  y += 20; for (const [t, v, b] of [['לפני מע"מ', d.net], ['מע"מ', d.vat], ['סה"כ', d.total, 1]]) if (v != null) { text(t, 520, y, { b, s: b ? 34 : 28 }); text("₪" + money(v), M, y, { a: "left", ltr: 1, b, s: b ? 34 : 28 }); y += 48; }
+  pages.forEach((cv, i) => { g = cv.getContext("2d"); text(`עמוד ${i + 1} מתוך ${pages.length}`, W / 2, H - 50, { a: "center", s: 20, c: "#777" }); });
+  // כתיבת קובץ ה-PDF
+  const enc = new TextEncoder(), parts = [], off = []; let len = 0;
+  const put = (x) => { const u = typeof x === "string" ? enc.encode(x) : x; parts.push(u); len += u.length; };
+  const obj = (n, f) => { off[n] = len; put(`${n} 0 obj\n`); f(); put("\nendobj\n"); };
+  put("%PDF-1.4\n"); const N = pages.length;
+  obj(1, () => put("<</Type/Catalog/Pages 2 0 R>>")); obj(2, () => put(`<</Type/Pages/Count ${N}/Kids[${pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}]>>`));
+  pages.forEach((cv, i) => {
+    const n = 3 + i * 3, jpg = Uint8Array.from(atob(cv.toDataURL("image/jpeg", 0.9).split(",")[1]), (ch) => ch.charCodeAt(0)), st = "q 595 0 0 842 0 0 cm /I Do Q";
+    obj(n, () => put(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</I ${n + 1} 0 R>>>>/Contents ${n + 2} 0 R>>`));
+    obj(n + 1, () => { put(`<</Type/XObject/Subtype/Image/Width ${W}/Height ${H}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>\nstream\n`); put(jpg); put("\nendstream"); });
+    obj(n + 2, () => put(`<</Length ${st.length}>>\nstream\n${st}\nendstream`));
+  });
+  const xr = len, tot = 3 + N * 3; put(`xref\n0 ${tot}\n0000000000 65535 f \n`); for (let i = 1; i < tot; i++) put(String(off[i]).padStart(10, "0") + " 00000 n \n");
+  put(`trailer\n<</Size ${tot}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+
+/* ---------- order tracking for the customer ---------- */
+const TRACK = ["התקבלה", "אושרה", "בהכנה", "מוכנה", "יצאה לדרך", "נמסרה"];
+const trackStep = (o) => o.ship_status === "נמסר" ? 5 : o.ship_status === "יצא לדרך" ? 4 : ["לוקט", "אושר לחשבונית", "יוצא לחשבשבת", "נקלט"].includes(o.status) ? 3 : o.status === "בליקוט" ? 2 : o.status === "מאושר" ? 1 : 0;
+const arrivalText = (o) => o.arrival_date ? `${new Date(o.arrival_date + "T12:00").toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "numeric" })}${o.arrival_note ? ", " + o.arrival_note : ""}` : "";
+function trackHtml(o) {
+  if (["נדחה", "בוטל", "טיוטה"].includes(o.status)) return "";
+  const n = trackStep(o), f = isStaff() && n >= 1;
+  return `<div class="card"><div class="track">${TRACK.map((t, i) => `<div class="${i <= n ? "on" : ""}"><i>${i < n || n === 5 ? "✓" : i + 1}</i>${t}</div>`).join("")}</div>
+    <div class="arr">${n === 5 ? "ההזמנה נמסרה" : o.arrival_date ? `צפויה להגיע: <b>${esc(arrivalText(o))}</b>` : `<span class="mut">מועד ההגעה עוד לא נקבע</span>`}</div>
+    ${f ? `<div class="row"><label>תאריך הגעה<input type="date" id="ad" value="${o.arrival_date || ""}"></label><label>שעות או הערה ללקוח<input id="an" maxlength="80" placeholder="בין 8 ל-12" value="${esc(o.arrival_note)}"></label><label>משלוח<select id="as">${[["", "עוד לא יצא"], ["יצא לדרך", "יצא לדרך"], ["נמסר", "נמסר"]].map(([v, t]) => `<option value="${v}" ${v === o.ship_status ? "selected" : ""}>${t}</option>`).join("")}</select></label><button id="asv">שמירת מועד</button></div>` : ""}</div>`;
+}
+
+/* ---------- notes: agent to office ---------- */
+async function refreshNotes() {
+  const { count } = await sb.from("office_notes").select("id", { count: "exact", head: true }).is("handled_at", null);
+  const b = $("#noteN"); if (b) { b.hidden = !count; b.textContent = count || ""; }
+}
+async function showNotes() {
+  if (me.role !== "agent" && !isStaff()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<h1>${isStaff() ? "הערות מהסוכנים" : "הערות למשרד"}</h1>
+    ${me.role === "agent" ? `<form class="card" id="nf"><label>לקוח (לא חובה)<select id="na"><option value="">הערה כללית</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label><label>מה לכתוב למשרד<textarea id="nb" rows="3" maxlength="1000" required></textarea></label><button class="pri">שליחה למשרד</button></form>` : ""}<div id="nl">טוען…</div>`;
+  if ($("#nf")) $("#nf").onsubmit = async (e) => {
+    e.preventDefault(); const body = $("#nb").value.trim(); if (!body) return; const b = $("#nf button"); b.disabled = true;
+    const { error } = await sb.from("office_notes").insert({ account: $("#na").value || null, body });
+    if (error) { b.disabled = false; return toast("השליחה נכשלה, נסו שוב"); }
+    toast("נשלח למשרד"); showNotes();
+  };
+  const box = $("#nl");
+  const [{ data, error }, us] = await Promise.all([sb.from("office_notes").select("*").order("created_at", { ascending: false }).limit(300), isStaff() ? sb.from("app_users").select("id,full_name") : { data: [] }]);
+  if (!box.isConnected) return; if (error) { box.innerHTML = `<div class="empty">הטעינה נכשלה, נסו שוב</div>`; return; }
+  const who = Object.fromEntries((us.data || []).map((u) => [u.id, u.full_name]));
+  const row = (n) => { const c = customers.find((x) => x.account === n.account); return `<div class="card note"><div class="mut">${isStaff() ? esc(who[n.created_by] || "סוכן") + " · " : ""}${n.account ? esc(c?.name || "") + " · " + esc(n.account) : "כללי"} · ${new Date(n.created_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}</div><div class="body">${esc(n.body)}</div>${n.handled_at ? `<span class="st ok">טופל</span>` : isStaff() ? `<button data-n="${n.id}">סימון טופל</button>` : `<span class="st wait">מחכה לטיפול</span>`}</div>`; };
+  const open = data.filter((n) => !n.handled_at), done = data.filter((n) => n.handled_at);
+  box.innerHTML = open.map(row).join("") + (done.length ? `<details><summary>טופלו (${done.length})</summary>${done.map(row).join("")}</details>` : "") || `<div class="empty">אין הערות</div>`;
+  box.onclick = async (e) => { const b = e.target.closest("[data-n]"); if (!b) return; b.disabled = true; const { error: er } = await sb.rpc("note_done", { p_note: Number(b.dataset.n) }); if (er) return rpcErr(er); refreshNotes(); showNotes(); };
 }
 
 /* ---------- users (admin) ---------- */
@@ -555,13 +816,14 @@ async function showUsers() {
   };
   try {
     const { users } = await callAdmin({ action: "list" });
-    $("#ul").innerHTML = `<table><thead><tr><th>שם</th><th>מייל</th><th>תפקיד</th><th>סוכן</th><th>לקוח</th><th>פעיל</th><th></th></tr></thead><tbody>
+    $("#ul").innerHTML = `<table><thead><tr><th>שם</th><th>מייל</th><th>תפקיד</th><th>סוכן</th><th>לקוח</th><th>פעיל</th><th>מאשר חשבוניות</th><th></th></tr></thead><tbody>
       ${users.map((u) => `<tr data-u="${u.id}"><td>${esc(u.full_name)}</td><td>${esc(u.email)}</td><td>${ROLE_HE[u.role] || u.role}</td><td>${u.agent_no ?? ""}</td><td>${esc(u.customer_account || "")}</td>
-        <td>${u.active ? "כן" : "לא"}</td><td>${u.id === me.id ? "" : `<button class="link" data-act="${u.active ? "off" : "on"}">${u.active ? "השבתה" : "הפעלה"}</button> · <button class="link" data-act="pw">סיסמה חדשה</button>`}</td></tr>`).join("")}</tbody></table>`;
+        <td>${u.active ? "כן" : "לא"}</td><td>${["admin", "approver"].includes(u.role) ? `<button class="link" data-act="${u.can_invoice ? "invoff" : "invon"}">${u.can_invoice ? "כן (לבטל)" : "לא (להפעיל)"}</button>` : ""}</td><td>${u.id === me.id ? "" : `<button class="link" data-act="${u.active ? "off" : "on"}">${u.active ? "השבתה" : "הפעלה"}</button> · <button class="link" data-act="pw">סיסמה חדשה</button>`}</td></tr>`).join("")}</tbody></table>`;
     $("#ul").onclick = async (e) => {
       const b = e.target.closest("[data-act]"); if (!b) return; const id = b.closest("tr").dataset.u;
       try {
         if (b.dataset.act === "pw") { const p = prompt("סיסמה חדשה (8 תווים לפחות)"); if (!p) return; await callAdmin({ action: "update", id, password: p }); }
+        else if (b.dataset.act === "invon" || b.dataset.act === "invoff") await callAdmin({ action: "update", id, can_invoice: b.dataset.act === "invon" });
         else await callAdmin({ action: "update", id, active: b.dataset.act === "on" });
         toast("עודכן"); showUsers();
       } catch (err) { toast(err.message); }
