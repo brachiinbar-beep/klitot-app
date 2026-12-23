@@ -45,9 +45,13 @@ async function loadCustPrices() {
   const seq = ++priceSeq;
   custPrices = {};
   if (!acc) return;
-  const { data } = await sb.from("customer_prices").select("item_key,price").eq("customer_account", acc).limit(5000);
+  // השרת מחזיר עד 1,000 שורות בבקשה, לכן טוענים במנות
+  const get = () => loadAll("customer_prices", "item_key,price", (q) => q.eq("customer_account", acc).order("item_key"));
+  let data = null;
+  try { data = await get(); } catch { try { data = await get(); } catch {} }
   if (seq !== priceSeq) return; // בינתיים נבחר סניף אחר
-  for (const r of data || []) custPrices[r.item_key] = Number(r.price);
+  if (!data) return toast("המחירון של הלקוח לא נטען. רעננו את הדף לפני שמזמינים");
+  for (const r of data) custPrices[r.item_key] = Number(r.price);
 }
 const priceOf = (it) => (it && custPrices[it.item_key] != null ? custPrices[it.item_key] : Number(it?.price || 0));
 const lineNet = (it, l) => lineUnits(it, l) * priceOf(it) * (1 - (Number(l.disc) || 0) / 100);
