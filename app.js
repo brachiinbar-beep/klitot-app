@@ -23,6 +23,8 @@ const groupOf = (i) => (groupBy === "cat" ? (i.category || "שונות") : (i.so
 let imgSet = new Set();
 let priceCust = (() => { try { return localStorage.getItem("priceCust") || ""; } catch { return ""; } })();
 let custPrices = {};
+let custBought = new Set(); // פריטים שהלקוח הזמין בעבר
+let promos = []; const PROMO = "🔥 מבצעים";
 let priceSeq = 0;
 let recentKeys = [];
 const RECENT = "🕘 הזמנתי לאחרונה";
@@ -43,8 +45,9 @@ async function loadCustPrices() {
   if (hasBranches() && !customers.some((c) => c.account === priceCust)) priceCust = "";
   const acc = picksCustomer() ? priceCust : me.customer_account;
   const seq = ++priceSeq;
-  custPrices = {};
+  custPrices = {}; custBought = new Set();
   if (!acc) return;
+  sb.from("order_lines").select("item_key,orders!inner(customer_account)").eq("orders.customer_account", acc).limit(2000).then(({ data }) => { if (seq === priceSeq && data) { custBought = new Set(data.map((r) => r.item_key)); if ($("#items")) renderItems(); } });
   // השרת מחזיר עד 1,000 שורות בבקשה, לכן טוענים במנות
   const get = () => loadAll("customer_prices", "item_key,price", (q) => q.eq("customer_account", acc).order("item_key"));
   let data = null;
@@ -53,7 +56,10 @@ async function loadCustPrices() {
   if (!data) return toast("המחירון של הלקוח לא נטען. רעננו את הדף לפני שמזמינים");
   for (const r of data) custPrices[r.item_key] = Number(r.price);
 }
-const priceOf = (it) => (it && custPrices[it.item_key] != null ? custPrices[it.item_key] : Number(it?.price || 0));
+const basePrice = (it) => (it && custPrices[it.item_key] != null ? custPrices[it.item_key] : Number(it?.price || 0));
+const promoOf = (it) => { if (!it) return null; const acc = picksCustomer() ? priceCust : me.customer_account; const p = promos.filter((x) => x.item_key === it.item_key && (!x.customer_account || x.customer_account === acc)).sort((a, b) => a.promo_price - b.promo_price)[0]; return p && Number(p.promo_price) < basePrice(it) ? p : null; };
+const priceOf = (it) => { const p = promoOf(it); return p ? Number(p.promo_price) : basePrice(it); };
+async function loadPromos() { const t = new Date().toISOString().slice(0, 10); const { data } = await sb.from("promos").select("*").eq("active", true).lte("start_date", t).gte("end_date", t); promos = data || []; }
 const lineNet = (it, l) => lineUnits(it, l) * priceOf(it) * (1 - (Number(l.disc) || 0) / 100);
 let favs = (() => { try { return new Set(JSON.parse(localStorage.getItem("favs") || "[]")); } catch { return new Set(); } })();
 const saveFavs = () => { try { localStorage.setItem("favs", JSON.stringify([...favs])); } catch {} };
@@ -89,7 +95,7 @@ async function boot() {
   $("#who").textContent = `${me.full_name} · ${ROLE_HE[me.role] || ""}`;
   await loadData();
   hasDocs = !!(await sb.from("customer_balances").select("account").limit(1)).data?.length;
-  await loadCustPrices(); // אחרי שרשימת הסניפים ידועה
+  await Promise.all([loadCustPrices(), loadPromos().catch(() => {})]); // אחרי שרשימת הסניפים ידועה
   buildNav();
   if (!NEED_PW && !/^#(order|pick|doc)\//.test(location.hash)) history.replaceState(null, "", location.pathname + "#home"); // כניסה תמיד לראשי
   addEventListener("hashchange", route);
@@ -158,6 +164,7 @@ function buildNav() {
   if (hasDocs || isStaff()) links.push(["#docs", me.role === "customer" ? "החשבוניות שלי" : "חשבוניות וחוב"]);
   if (me.role === "agent" || isStaff()) links.push(["#notes", isStaff() ? "הערות סוכנים" : "הערות למשרד"]);
   if (isStaff()) links.push(["#approve", "לאישור"], ["#picking", "ליקוט"], ["#invoices", "אישור חשבוניות"]);
+  if (isStaff()) links.push(["#promos", "מבצעים"]);
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${ico(h.slice(1))}<span class="nl">${t}</span>${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
   if (isStaff()) { refreshPending(); refreshNotes(); }
@@ -189,7 +196,7 @@ function route() {
   if (h.startsWith("#doc/")) { window.scrollTo(0, 0); return showDoc(Number(h.split("/")[1])); }
   if (h.startsWith("#order/")) return showOrder(Number(h.split("/")[1]));
   window.scrollTo(0, 0);
-  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#cart": showCart }[h] || showHome)();
+  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#cart": showCart }[h] || showHome)();
 }
 function showReset() {
   view.innerHTML = `<form class="login card" id="rf"><h1>סיסמה חדשה</h1>
@@ -226,6 +233,9 @@ async function showHome() {
     </div>`;
   $("#toFav").onclick = () => { catFilter = FAV; };
   if (me.role === "customer") custDash();
+  const pr = items.filter((i) => promoOf(i)).slice(0, 8);
+  if (pr.length) $(".dash").insertAdjacentHTML("afterbegin", `<div class="card wide promobox"><div class="row"><h2 class="grow">🔥 מבצעים עכשיו</h2><a href="#catalog" id="toPromo">לכל המבצעים</a></div><div class="pgrid">${pr.map((i) => `<a href="#catalog" class="pcard" data-promo>${thumb(i, 70)}<span class="pn">${esc(i.name)}</span><span><b>₪${money(priceOf(i))}</b> <s class="mut">₪${money(i.price)}</s></span><span class="ptag">${promoOf(i).kind === "month" ? "מבצע החודש" : "מבצע השבוע"}</span></a>`).join("")}</div></div>`);
+  document.querySelectorAll("[data-promo],#toPromo").forEach((a) => a.addEventListener("click", () => { catFilter = PROMO; search = ""; }));
   const fl = items.filter((i) => favs.has(i.item_key)).slice(0, 8);
   $("#favl").innerHTML = fl.length ? fl.map((i) => `<div class="mini">${thumb(i, 34)}<span class="grow">${esc(i.name)}</span><b>₪${money(i.price)}</b></div>`).join("")
     : `<div class="mut">סמנו ☆ על פריטים בקטלוג כדי למצוא אותם מהר.</div>`;
@@ -304,6 +314,7 @@ const ICO = {
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>',
+  promos: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO[n] || ""}</svg>`;
@@ -329,6 +340,43 @@ async function custDash() {
       <div class="kpi"><div class="t">זיכויים אחרונים</div><div class="v">${cr.length}</div></div>
     </div>
     ${docs.length ? docs.map((x) => `<a class="mini" href="#doc/${x.id}"><span class="grow"><b>${KIND_HE[x.kind] || "מסמך"} ${esc(x.doc_no)}</b><span class="mut"> · ${dmy(x.doc_date)}</span></span><b dir="ltr" class="${x.kind === "credit" ? "cr" : ""}">${x.kind === "credit" ? "-" : ""}₪${money(x.total)}</b></a>`).join("") : `<div class="mut">עוד אין חשבוניות להצגה</div>`}`;
+}
+
+
+/* ---------- ניהול מבצעים (משרד) ---------- */
+async function showPromos() {
+  if (!isStaff()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<h1>מבצעים</h1>
+    <div class="card"><h2>מבצע חדש</h2>
+      <div class="pform">
+        <label>פריט<input id="pi" list="pil" placeholder="שם או מפתח"><datalist id="pil">${items.map((i) => `<option value="${esc(i.item_key)} · ${esc(i.name)}">`).join("")}</datalist></label>
+        <label>סוג<select id="pk"><option value="week">מבצע השבוע</option><option value="month">מבצע החודש</option></select></label>
+        <label>מחיר מבצע ליח' (₪)<input id="pp" inputmode="decimal"></label>
+        <label>עד תאריך<input id="pe" type="date"></label>
+        <label>ללקוח מסוים (לא חובה)<select id="pcu"><option value="">לכל הלקוחות</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label>
+        <label>הערה (לא חובה)<input id="pn" placeholder="למשל: 1+1, עד גמר המלאי"></label>
+      </div><div id="pinfo" class="mut"></div>
+      <button class="pri" id="padd">הוספת מבצע</button></div>
+    <div class="card"><h2>מבצעים פעילים</h2><div id="plist"><div class="sk"><i></i><i></i><i></i></div></div></div>`;
+  const endOf = (k) => { const d = new Date(); if (k === "month") { d.setMonth(d.getMonth() + 1, 0); } else { d.setDate(d.getDate() + (6 - d.getDay() + 7) % 7 || 7); } return d.toISOString().slice(0, 10); };
+  $("#pe").value = endOf("week"); $("#pk").onchange = (e) => { $("#pe").value = endOf(e.target.value); };
+  const pick = () => items.find((i) => i.item_key === $("#pi").value.split(" · ")[0].trim());
+  $("#pi").oninput = () => { const i = pick(); $("#pinfo").textContent = i ? `מחיר רגיל: ₪${money(i.price)} ליח'` : ""; };
+  $("#padd").onclick = async () => {
+    const i = pick(), price = Number($("#pp").value);
+    if (!i) return toast("בחרו פריט מהרשימה"); if (!(price >= 0) || $("#pp").value === "") return toast("הקלידו מחיר מבצע");
+    const { error } = await sb.from("promos").insert({ item_key: i.item_key, kind: $("#pk").value, promo_price: price, end_date: $("#pe").value, customer_account: $("#pcu").value || null, note: $("#pn").value.trim() });
+    if (error) return toast("השמירה נכשלה: " + error.message);
+    toast("המבצע נוסף ✔"); $("#pi").value = ""; $("#pp").value = ""; $("#pn").value = ""; $("#pinfo").textContent = ""; await loadPromos(); list();
+  };
+  const list = async () => {
+    const { data, error } = await sb.from("promos").select("*").eq("active", true).order("end_date");
+    if (error) { $("#plist").innerHTML = `<div class="empty">הטבלה עוד לא קיימת – נסו שוב בעוד כמה דקות</div>`; return; }
+    $("#plist").innerHTML = data.length ? `<table><thead><tr><th>פריט</th><th>סוג</th><th class="num">רגיל</th><th class="num">מבצע</th><th>עד</th><th>לקוח</th><th>הערה</th><th></th></tr></thead><tbody>${data.map((p) => { const i = items.find((x) => x.item_key === p.item_key); const c = customers.find((x) => x.account === p.customer_account); return `<tr><td>${esc(i?.name || p.item_key)}</td><td>${p.kind === "month" ? "החודש" : "השבוע"}</td><td class="num">${i ? money(i.price) : ""}</td><td class="num"><b>${money(p.promo_price)}</b></td><td>${dmy(p.end_date)}</td><td>${esc(c?.name || (p.customer_account ? p.customer_account : "כולם"))}</td><td>${esc(p.note)}</td><td><button data-del="${p.id}">הסרה</button></td></tr>`; }).join("")}</tbody></table>` : `<div class="empty">אין מבצעים פעילים</div>`;
+  };
+  $("#plist").onclick = async (e) => { const b = e.target.closest("[data-del]"); if (!b) return; await sb.from("promos").update({ active: false }).eq("id", b.dataset.del); await loadPromos(); list(); };
+  list();
 }
 
 /* ---------- חיפוש כללי: מוצרים, ספקים, לקוחות, הזמנות, חשבוניות ---------- */
@@ -427,15 +475,17 @@ function showCatalog() {
   for (const i of items) groups[groupOf(i)] = (groups[groupOf(i)] || 0) + 1;
   const names = Object.keys(groups).sort((a, b) => groupBy === "cat" ? (CAT_ORDER.indexOf(a) + 1 || 99) - (CAT_ORDER.indexOf(b) + 1 || 99) : a.localeCompare(b, "he"));
   const favN = items.filter((i) => favs.has(i.item_key)).length;
+  const promoN = items.filter((i) => promoOf(i)).length;
   view.innerHTML = `
     <div class="row"><h1 class="grow">קטלוג</h1>
       <div class="search"><input id="q" placeholder="חיפוש לפי שם, ברקוד או מפתח  ( / )" value="${esc(search)}"></div>
       <select id="sortBy" style="max-width:170px"><option value="name">מיון: שם</option><option value="pa">מחיר: מהזול</option><option value="pd">מחיר: מהיקר</option><option value="cart">בסל קודם</option></select></div>
     <div class="mut" id="cnt" style="margin:-6px 0 10px"></div>
     <div class="cat">
-      <div class="side">${!picksCustomer() ? "" : `<div class="card pcust"><label>${hasBranches() ? "סניף" : "מחירון של לקוח"}<select id="pc"><option value="">${hasBranches() ? "בחרו סניף…" : "מחירון כללי"}</option>${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}${hasBranches() && c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label></div>`}<div id="cartbar"></div><div class="cats card">
+      <div class="side">${!picksCustomer() ? "" : `<div class="card pcust"><label>${hasBranches() ? "סניף" : "מחירון של לקוח"}<input id="pcq" autocomplete="off" placeholder="חיפוש לקוח: שם, מספר או עיר" style="margin:6px 0"><select id="pc"><option value="">${hasBranches() ? "בחרו סניף…" : "מחירון כללי"}</option>${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}${hasBranches() && c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label></div>`}<div id="cartbar"></div><div class="cats card">
         <div class="gtog"><button data-g="cat" class="${groupBy === "cat" ? "on" : ""}">לפי קטגוריה</button><button data-g="co" class="${groupBy === "co" ? "on" : ""}">לפי חברה</button></div>
         <button data-c="" class="${catFilter ? "" : "on"}"><span>הכל</span><span class="c mut">${items.length}</span></button>
+        ${promoN ? `<button data-c="${PROMO}" class="promo ${catFilter === PROMO ? "on" : ""}"><span>${PROMO}</span><span class="c mut">${promoN}</span></button>` : ""}
         ${recentKeys.length ? `<button data-c="${RECENT}" class="${catFilter === RECENT ? "on" : ""}"><span>${RECENT}</span><span class="c mut">${recentKeys.length}</span></button>` : ""}
         <button data-c="${FAV}" class="${catFilter === FAV ? "on" : ""}"><span>${FAV}</span><span class="c mut">${favN}</span></button>
         ${names.map((n) => `<button data-c="${esc(n)}" class="${catFilter === n ? "on" : ""}"><span>${esc(n)}</span><span class="c mut">${groups[n]}</span></button>`).join("")}
@@ -447,6 +497,12 @@ function showCatalog() {
     if (g) { groupBy = g.dataset.g; try { localStorage.setItem("groupBy", groupBy); } catch {} if (catFilter !== FAV && catFilter !== RECENT) catFilter = ""; return showCatalog(); }
     const b = e.target.closest("button[data-c]"); if (!b) return; catFilter = b.dataset.c; showCatalog(); };
   $("#q").oninput = (e) => { search = e.target.value; renderItems(); };
+  if ($("#pcq")) $("#pcq").oninput = (e) => {
+    const w = e.target.value.trim().split(/\s+/).filter(Boolean);
+    const list = customers.filter((c) => c.account === priceCust || w.every((x) => c.name.includes(x) || c.account.includes(x) || (c.city || "").includes(x)));
+    $("#pc").innerHTML = `<option value="">${hasBranches() ? "בחרו סניף…" : `מחירון כללי (${list.length} לקוחות)`}</option>` + list.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("");
+    if (w.length && list.length === 1 && list[0].account !== priceCust) { $("#pc").value = list[0].account; $("#pc").dispatchEvent(new Event("change")); }
+  };
   if ($("#pc")) $("#pc").onchange = async (e) => { priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {} await loadCustPrices(); renderItems(); renderCartBar(); };
   $("#sortBy").value = sortBy; $("#sortBy").onchange = (e) => { sortBy = e.target.value; renderItems(); };
   renderItems(); renderCartBar();
@@ -454,9 +510,11 @@ function showCatalog() {
 function filteredItems() {
   const q = search.trim();
   const words = q.split(/\s+/).filter(Boolean);
-  const list = items.filter((i) => (!catFilter || (catFilter === FAV ? favs.has(i.item_key) : catFilter === RECENT ? recentKeys.includes(i.item_key) : groupOf(i) === catFilter)) &&
+  const list = items.filter((i) => (!catFilter || (catFilter === FAV ? favs.has(i.item_key) : catFilter === RECENT ? recentKeys.includes(i.item_key) : catFilter === PROMO ? !!promoOf(i) : groupOf(i) === catFilter)) &&
     (!words.length || words.every((w) => i.name.includes(w) || (i.barcode || "").includes(w) || i.item_key === w || (i.sort_name || "").includes(w) || (i.category || "").includes(w))));
   const inC = (i) => (cart[i.item_key] ? 0 : 1);
+  const acc = picksCustomer() ? priceCust : me.customer_account;
+  if (acc && sortBy === "name") { const rk = (i) => (promoOf(i) ? 0 : custPrices[i.item_key] != null ? 1 : custBought.has(i.item_key) ? 2 : 3); list.sort((a, b) => rk(a) - rk(b)); }
   if (sortBy === "pa") list.sort((a, b) => a.price - b.price);
   else if (sortBy === "pd") list.sort((a, b) => b.price - a.price);
   else if (sortBy === "cart") list.sort((a, b) => inC(a) - inC(b));
@@ -470,9 +528,10 @@ function renderItems(limit = 120) {
     const inCart = lineUnits(i, l) > 0;
     return `<div class="item ${inCart ? "inCart" : ""}" data-k="${esc(i.item_key)}">
       <div class="pic">${thumb(i, 150)}<button class="fav ${favs.has(i.item_key) ? "on" : ""}" data-fav title="מועדף">${favs.has(i.item_key) ? "★" : "☆"}</button></div>
+      ${promoOf(i) ? `<div class="ptag">${promoOf(i).kind === "month" ? "מבצע החודש" : "מבצע השבוע"}${promoOf(i).note ? " · " + esc(promoOf(i).note) : ""}</div>` : custPrices[i.item_key] != null ? `<div class="ctag">מחירון הלקוח</div>` : custBought.has(i.item_key) ? `<div class="ctag b">הזמין בעבר</div>` : ""}
       <div class="n">${esc(i.name)}</div>
       <div class="mut">${esc(i.sort_name)} · ${esc(i.barcode || "בלי ברקוד")} · מפתח ${esc(i.item_key)}</div>
-      <div class="row"><span>₪${money(priceOf(i))} ליח'${custPrices[i.item_key] != null && custPrices[i.item_key] !== Number(i.price) ? ` <s class="mut">₪${money(i.price)}</s>` : ""}</span><span class="mut">${i.pack_qty ? `${i.pack_qty} באריזה` : ""}</span></div>
+      <div class="row"><span>₪${money(priceOf(i))} ליח'${priceOf(i) < Number(i.price) ? ` <s class="mut">₪${money(i.price)}</s>` : ""}</span><span class="mut">${i.pack_qty ? `${i.pack_qty} באריזה` : ""}</span></div>
       <div class="qty"><span class="mut">אריזות</span><button data-d="-1" data-f="packs">−</button><input data-f="packs" inputmode="numeric" value="${l.packs || ""}"><button data-d="1" data-f="packs">+</button></div>
     </div>`;
   }).join("") || `<div class="empty">לא נמצאו פריטים</div>`;
