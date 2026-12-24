@@ -643,3 +643,22 @@ body.dark #gsr{background:#1c2945;border-color:#2d3d60;color:#e2e8f0}body.dark #
 .kpi .t{font-size:12px;color:#64748b;font-weight:600}.kpi .v{font-size:24px;font-weight:800;color:var(--c-ink)}.kpi .v.owe{color:#dc2626}
 body.dark .kpi{background:#16223c;border-color:#2d3d60}body.dark .kpi .v{color:#f1f5f9}
 .mini b.cr{color:#16a34a}
+
+/* טלפון: שורות הזמנה וחשבונית בלי גלילה לצד, גרף שנכנס למסך, ורמז שיש עוד לשוניות */
+@media screen and (max-width:800px){
+  table.lines{display:block;white-space:normal;overflow:visible}
+  table.lines thead{display:none}
+  table.lines tbody{display:block}
+  table.lines tr{display:flex;flex-wrap:wrap;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 4px}
+  table.lines td,table.lines th{border:0!important}
+  table.lines tbody th{background:none!important}
+  table.lines td:first-child{flex:0 0 100%;font-weight:700;padding:4px 8px}
+  table.lines td:first-child .mut{font-weight:400}
+  table.lines td.num{padding:4px 8px;text-align:start}
+  table.lines td.num::before{content:attr(data-h);display:block;font-size:12px;font-weight:400;color:var(--mut)}
+  .bars{gap:3px}
+  .bars .b{min-width:0}
+  .bars .b span{font-size:10px;white-space:nowrap}
+  .bars .b:nth-last-child(even) span{visibility:hidden}
+  header#top nav{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 36px),transparent);padding-inline-end:36px!important}
+}

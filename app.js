@@ -170,6 +170,7 @@ function buildNav() {
 }
 function updateCartIcon() {
   const el = $("#cartIcon"); if (!el) return;
+  if (me?.role === "picker") { el.style.display = "none"; return; } // מלקט לא מזמין
   const { lines } = cartTotals();
   el.querySelector("span").textContent = lines || "";
   el.querySelector("span").hidden = !lines;
@@ -182,6 +183,7 @@ function route() {
   let h = location.hash || "#home";
   if (me.role === "picker" && h !== "#reset" && !h.startsWith("#pick")) h = "#picking"; // מלקט רואה רק ליקוט
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", h.startsWith(a.dataset.h)));
+  { const n = $("#nav"), a = $("#nav a.on"); if (a && n.scrollWidth > n.clientWidth) n.scrollLeft += a.getBoundingClientRect().left - n.getBoundingClientRect().left - (n.clientWidth - a.offsetWidth) / 2; } // הלשונית הפעילה תמיד נראית
   if (h === "#reset") return showReset();
   if (h.startsWith("#pick/")) { window.scrollTo(0, 0); return showPick(Number(h.split("/")[1])); }
   if (h.startsWith("#doc/")) { window.scrollTo(0, 0); return showDoc(Number(h.split("/")[1])); }
@@ -228,6 +230,7 @@ async function showHome() {
   $("#favl").innerHTML = fl.length ? fl.map((i) => `<div class="mini">${thumb(i, 34)}<span class="grow">${esc(i.name)}</span><b>₪${money(i.price)}</b></div>`).join("")
     : `<div class="mut">סמנו ☆ על פריטים בקטלוג כדי למצוא אותם מהר.</div>`;
   const list = await fetchOrders("");
+  if (!$("#topc")) return; // עברו למסך אחר בזמן הטעינה
   const month = list.filter((o) => new Date(o.created_at).getMonth() === new Date().getMonth());
   const pm = new Date(); pm.setDate(1); pm.setMonth(pm.getMonth() - 1);
   const prevM = list.filter((o) => { const t = new Date(o.created_at); return t.getMonth() === pm.getMonth() && t.getFullYear() === pm.getFullYear(); }).length;
@@ -238,6 +241,7 @@ async function showHome() {
     ${isStaff() ? `<a class="tile" style="--g:${Math.round(appr / Math.max(1, month.length) * 100)}" data-gl="מהחודש" href="#picking"><div class="t">מאושרות, מחכות לליקוט</div><div class="v">${appr}</div></a>` : ""}
     <a class="tile" style="--g:${Math.round(month.length / Math.max(1, list.length) * 100)}" data-gl="מכל ההזמנות" href="#orders"><div class="t">הזמנות החודש</div><div class="v">${month.length}</div>${trendHtml(month.length, prevM)}</a>`);
   const sums = await orderSums(list.slice(0, 6).map((o) => o.id));
+  if (!$("#topc")) return; // עברו למסך אחר בזמן הטעינה
   $("#recent").innerHTML = list.length ? list.slice(0, 6).map((o) => `<a class="mini" href="#order/${o.id}"><span class="oid">#${o.id}</span><span class="grow">${esc(o.customer_name)}<span class="mut"> · ${new Date(o.created_at).toLocaleDateString("he-IL")}</span></span><b>₪${money(sums[o.id])}</b><span class="st ${STATUS_CLASS[o.status] || ""}">${esc(o.status)}</span></a>`).join("")
     : `<div class="mut">עוד אין הזמנות.</div>`;
   // גרף 14 ימים
@@ -252,12 +256,14 @@ async function showHome() {
   $("#bystat").innerHTML = Object.keys(st).length ? Object.entries(st).map(([k, v]) => `<div class="rank"><span class="lbl"><span class="st ${STATUS_CLASS[k] || ""}">${esc(k)}</span></span><span class="meter"><i style="width:${(v / smx) * 100}%"></i></span><b>${v}</b></div>`).join("") : `<div class="mut">אין עדיין נתונים</div>`;
   // מובילים
   const allSums = await orderSums(month.map((o) => o.id));
+  if (!$("#topc")) return; // עברו למסך אחר בזמן הטעינה
   if (isStaff()) {
     const byC = {}; for (const o of month) byC[o.customer_name] = (byC[o.customer_name] || 0) + (allSums[o.id] || 0);
     const top = Object.entries(byC).sort((a, b) => b[1] - a[1]).slice(0, 6); const tmx = Math.max(1, ...top.map((t) => t[1]));
     $("#topc").innerHTML = top.length ? top.map(([k, v]) => `<div class="rank"><span class="lbl">${esc(k)}</span><span class="meter"><i style="width:${(v / tmx) * 100}%"></i></span><b>₪${money(v)}</b></div>`).join("") : `<div class="mut">אין עדיין הזמנות החודש</div>`;
   } else {
     const { data: ls } = list.length ? await sb.from("order_lines").select("item_key,item_name,packs,units").in("order_id", list.slice(0, 50).map((o) => o.id)) : { data: [] };
+    if (!$("#topc")) return; // עברו למסך אחר בזמן הטעינה
     const byI = {}; for (const l of ls || []) byI[l.item_name] = (byI[l.item_name] || 0) + lineUnits(itemByKey(l.item_key), l);
     const top = Object.entries(byI).sort((a, b) => b[1] - a[1]).slice(0, 6); const tmx = Math.max(1, ...top.map((t) => t[1]));
     $("#topc").innerHTML = top.length ? top.map(([k, v]) => `<div class="rank"><span class="lbl">${esc(k)}</span><span class="meter"><i style="width:${(v / tmx) * 100}%"></i></span><b>${v} יח'</b></div>`).join("") : `<div class="mut">עוד אין הזמנות</div>`;
@@ -629,13 +635,13 @@ async function showOrder(id) {
     </div>
     ${trackHtml(o)}
     <h2>שורות</h2>
-    <table id="lt"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th>${picked ? '<th class="num">נאסף יח\'</th>' : ""}<th class="num">מחיר</th><th class="num">הנחה %</th><th class="num">סכום</th></tr></thead><tbody>
+    <table id="lt" class="lines"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th>${picked ? '<th class="num">נאסף יח\'</th>' : ""}<th class="num">מחיר</th><th class="num">הנחה %</th><th class="num">סכום</th></tr></thead><tbody>
       ${(lines || []).map((l) => { const it = itemByKey(l.item_key); const u = lineUnits(it, l); const pu = picked ? lineUnits(it, { packs: l.picked_packs, units: l.picked_units }) : u; const net = pu * Number(l.price) * (1 - Number(l.discount_pct || 0) / 100); sum += net; return `<tr data-l="${l.id}">
         <td>${esc(l.item_name)}<div class="mut">${esc(l.item_key)} · ${esc(it?.barcode || "")}</div></td>
-        <td class="num">${canEdit ? `<input data-f="packs" value="${l.packs}" style="width:70px">` : l.packs}</td>
-        <td class="num">${u}</td>${picked ? `<td class="num" ${pu < u ? 'style="color:var(--bad);font-weight:700"' : ""}>${pu}</td>` : ""}<td class="num">${money(l.price)}</td>
-        <td class="num">${canEdit && canDiscount() ? `<input data-f="discount_pct" value="${Number(l.discount_pct || 0) || ""}" placeholder="0" style="width:60px">` : (Number(l.discount_pct) ? l.discount_pct + "%" : "")}</td>
-        <td class="num" data-lnet>${money(net)}</td></tr>`; }).join("")}
+        <td class="num" data-h="אריזות">${canEdit ? `<input data-f="packs" value="${l.packs}" style="width:70px">` : l.packs}</td>
+        <td class="num" data-h="סה&quot;כ יח'">${u}</td>${picked ? `<td class="num" data-h="נאסף" ${pu < u ? 'style="color:var(--bad);font-weight:700"' : ""}>${pu}</td>` : ""}<td class="num" data-h="מחיר">${money(l.price)}</td>
+        <td class="num" data-h="הנחה">${canEdit && canDiscount() ? `<input data-f="discount_pct" value="${Number(l.discount_pct || 0) || ""}" placeholder="0" style="width:60px">` : (Number(l.discount_pct) ? l.discount_pct + "%" : "")}</td>
+        <td class="num" data-h="סכום" data-lnet>${money(net)}</td></tr>`; }).join("")}
       <tr><th colspan="${picked ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num" id="osum">${money(sum)}</th></tr></tbody></table>
     <div class="row" style="margin-top:14px" id="acts"></div>`;
   const acts = $("#acts");
@@ -851,8 +857,8 @@ async function showDoc(id) {
   view.innerHTML = `<div class="row"><h1 class="grow">${KIND_HE[d.kind]} ${esc(d.doc_no)}</h1><a href="#docs">לכל החשבוניות</a></div>
     <div class="card"><b>${esc(c.name)}</b> · ${esc(d.account)}<div class="mut">${dmy(d.doc_date)}</div></div>
     <div class="row" style="margin:12px 0"><button class="pri" id="wa">שליחה בוואטסאפ</button><button id="pdf">הורדת PDF</button></div>
-    <table><thead><tr><th>פריט</th><th class="num">כמות</th><th class="num">מחיר</th><th class="num">הנחה</th><th class="num">סכום</th></tr></thead><tbody>
-    ${d.lines.map((l) => `<tr><td>${esc(l.name)}<div class="mut">${esc(l.item_key)}</div></td><td class="num">${Number(l.qty)}</td><td class="num">${money(l.price)}</td><td class="num">${Number(l.discount_pct) ? Number(l.discount_pct) + "%" : ""}</td><td class="num">${money(l.total)}</td></tr>`).join("")}
+    <table class="lines"><thead><tr><th>פריט</th><th class="num">כמות</th><th class="num">מחיר</th><th class="num">הנחה</th><th class="num">סכום</th></tr></thead><tbody>
+    ${d.lines.map((l) => `<tr><td>${esc(l.name)}<div class="mut">${esc(l.item_key)}</div></td><td class="num" data-h="כמות">${Number(l.qty)}</td><td class="num" data-h="מחיר">${money(l.price)}</td><td class="num" data-h="הנחה">${Number(l.discount_pct) ? Number(l.discount_pct) + "%" : ""}</td><td class="num" data-h="סכום">${money(l.total)}</td></tr>`).join("")}
     ${d.net != null ? `<tr><th colspan="4">לפני מע"מ</th><th class="num">${money(d.net)}</th></tr>` : ""}${d.vat != null ? `<tr><th colspan="4">מע"מ</th><th class="num">${money(d.vat)}</th></tr>` : ""}
     <tr><th colspan="4">סה"כ</th><th class="num">₪${money(d.total)}</th></tr></tbody></table>`;
   const name = `${KIND_HE[d.kind]} ${d.doc_no}.pdf`.replace(/[\\/:*?"<>|]/g, "-");
