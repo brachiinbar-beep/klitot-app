@@ -678,7 +678,7 @@ async function showOrder(id) {
   const { data: o } = await sb.from("orders").select("*").eq("id", id).single();
   if (!o) { view.innerHTML = `<div class="empty">ההזמנה לא נמצאה</div>`; return; }
   const { data: lines } = await sb.from("order_lines").select("*").eq("order_id", id).order("id");
-  const canEdit = isStaff() ? ["ממתין לאישור", "מאושר"].includes(o.status) : (o.created_by === me.id && o.status === "ממתין לאישור");
+  const canEdit = isStaff() ? ["ממתין לאישור", "מאושר"].includes(o.status) && !agentDocSent(o) : (o.created_by === me.id && o.status === "ממתין לאישור");
   const c = customers.find((x) => x.account === o.customer_account);
   const picked = ["לוקט", "אושר לחשבונית", "יוצא לחשבשבת", "נקלט"].includes(o.status) && (lines || []).some((l) => l.picked_units != null);
   let sum = 0;
@@ -692,7 +692,8 @@ async function showOrder(id) {
       ${o.hash_doc_no ? `<div><div class="mut">חשבונית</div><b>${esc(o.hash_doc_no)}</b></div>` : ""}
       ${o.reject_reason ? `<div style="grid-column:1/-1;color:var(--bad)">סיבת דחייה: ${esc(o.reject_reason)}</div>` : ""}
     </div>
-    ${trackHtml(o)}
+    ${o.reapprove_reason && o.status === "ממתין לאישור" ? `<div class="card warntxt">צריך לאשר שוב: ${esc(o.reapprove_reason)}</div>` : ""}
+    ${trackHtml(o)}${agentDocHtml(o)}
     <h2>שורות</h2>
     <table id="lt" class="lines"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th>${picked ? '<th class="num">נאסף יח\'</th>' : ""}<th class="num">מחיר</th><th class="num">הנחה %</th><th class="num">סכום</th></tr></thead><tbody>
       ${(lines || []).map((l) => { const it = itemByKey(l.item_key); const u = lineUnits(it, l); const pu = picked ? lineUnits(it, { packs: l.picked_packs, units: l.picked_units }) : u; const net = pu * Number(l.price) * (1 - Number(l.discount_pct || 0) / 100); sum += net; return `<tr data-l="${l.id}">
@@ -705,8 +706,11 @@ async function showOrder(id) {
     <div class="row" style="margin-top:14px" id="acts"></div>`;
   const acts = $("#acts");
   if ($("#asv")) $("#asv").onclick = async () => { const { error } = await sb.from("orders").update({ arrival_date: $("#ad").value || null, arrival_note: $("#an").value.trim(), ship_status: $("#as").value }).eq("id", id); if (error) return toast(error.message); toast("המועד נשמר והלקוח רואה אותו"); showOrder(id); };
-  if (canEdit) acts.insertAdjacentHTML("beforeend", `<button id="sv">שמירת כמויות</button>`);
-  if (isStaff() && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="pri" id="ap">אישור</button><input id="rr" placeholder="סיבת דחייה" style="max-width:260px"><button class="bad" id="rj">דחייה</button>`);
+  const docClose = async (p_done) => { const p_doc = $("#adn").value.trim(); if (p_done && !p_doc) { $("#adn").focus(); return toast("כתבו את מספר הזמנת הסוכן"); } const { error } = await sb.rpc("agent_doc_close", { p_order: id, p_done, p_doc: p_done ? p_doc : "" }); if (error) return rpcErr(error); toast("עודכן"); showOrder(id); };
+  if ($("#add2")) $("#add2").onclick = () => docClose(true);
+  if ($("#adu")) $("#adu").onclick = () => { if (confirmTwice($("#adu"))) docClose(false); };
+  if (canEdit) acts.insertAdjacentHTML("beforeend", `<button id="sv">שמירת כמויות</button>${o.status === "מאושר" ? `<span class="mut">שינוי יחזיר את ההזמנה לאישור</span>` : ""}`);
+  if (isStaff() && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `${canApprove() ? `<button class="pri" id="ap">אישור</button>` : `<span class="mut">מחכה לאישור של מי שמסומן "מאשר הזמנות"</span>`}<input id="rr" placeholder="סיבת דחייה" style="max-width:260px"><button class="bad" id="rj">דחייה</button>`);
   if (!isStaff() && o.created_by === me.id && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="bad" id="cn">ביטול ההזמנה</button>`);
   acts.insertAdjacentHTML("beforeend", `<button id="re">הזמנה חוזרת</button><button id="pr">הדפסה</button><span class="grow"></span><a href="${isStaff() ? "#approve" : "#orders"}">חזרה</a>`);
   $("#re").onclick = () => { for (const l of lines || []) if (itemByKey(l.item_key)) cart[l.item_key] = { packs: l.packs, units: l.units, disc: Number(l.discount_pct) || 0 }; saveCart(); updateCartIcon(); toast("השורות הועתקו לסל"); location.hash = "#cart"; };
@@ -726,8 +730,10 @@ async function showOrder(id) {
     return true;
   };
   if (canEdit) $("#lt").oninput = () => { let t = 0; for (const x of edits()) { const n = lineUnits(itemByKey(x.l.item_key), x) * Number(x.l.price) * (1 - x.discount_pct / 100); t += n; x.tr.querySelector("[data-lnet]").textContent = money(n); } $("#osum").textContent = money(t); };
-  if ($("#sv")) $("#sv").onclick = async () => { if (await saveLines()) toast("נשמר"); showOrder(id); };
-  if ($("#ap")) $("#ap").onclick = async () => { if (!(await saveLines())) return; /* מה שהוקלד נשמר לפני האישור */ const { error } = await sb.from("orders").update({ status: "מאושר" }).eq("id", id); if (error) return toast(error.message); toast("אושר"); refreshPending(); showOrder(id); };
+  if ($("#sv")) $("#sv").onclick = async () => { if (await saveLines()) { toast(o.status === "מאושר" && edits().some((x) => x.packs !== Number(x.l.packs) || x.discount_pct !== Number(x.l.discount_pct || 0)) ? "נשמר. ההזמנה חזרה לאישור" : "נשמר"); refreshPending(); } showOrder(id); };
+  if ($("#ap")) $("#ap").onclick = async () => { if (!(await saveLines())) return; /* מה שהוקלד נשמר לפני האישור */ // שולחים מה שהמאשר רואה. אם מישהו שינה בינתיים, השרת מסרב
+    const p_seen = edits().filter((x) => x.packs || x.units).map((x) => ({ id: x.l.id, item_key: x.l.item_key, packs: x.packs, units: x.units, price: Number(x.l.price), discount_pct: x.discount_pct }));
+    const { error } = await sb.rpc("order_approve", { p_order: id, p_account: o.customer_account, p_seen }); if (error) { rpcErr(error); return showOrder(id); } toast("אושר"); refreshPending(); showOrder(id); };
   if ($("#rj")) $("#rj").onclick = async () => { const r = $("#rr").value.trim(); if (!r) { $("#rr").focus(); return toast("כתבו סיבה"); } const { error } = await sb.from("orders").update({ status: "נדחה", reject_reason: r }).eq("id", id); if (error) return toast(error.message); toast("נדחה"); refreshPending(); showOrder(id); };
   if ($("#cn")) $("#cn").onclick = async () => { if (!confirmTwice($("#cn"))) return; const { error } = await sb.from("orders").update({ status: "בוטל" }).eq("id", id); if (error) return toast(error.message); showOrder(id); };
 }
@@ -735,6 +741,17 @@ async function showOrder(id) {
 /* ---------- picking ---------- */
 const canPick = () => me && (me.role === "picker" || isStaff());
 const canInvoice = () => isStaff() && me.can_invoice;
+const canApprove = () => isStaff() && me.can_approve;
+const agentDocSent = (o) => ["בהעברה", "נקלטה"].includes(o.agent_doc_state);
+// הזמנת הסוכן בחשבשבת: מצב, מספר וטיפול ידני. למשרד בלבד
+function agentDocHtml(o) {
+  if (!isStaff() || ["טיוטה", "ממתין לאישור", "נדחה"].includes(o.status) || (o.status === "בוטל" && !o.agent_doc_no)) return "";
+  const t = { "": "עוד לא נרשמה", "ממתינה": "ממתינה להעברה", "בהעברה": "בהעברה לחשבשבת", "נקלטה": `נקלטה, מספר ${o.agent_doc_no}`, "תקלה": "לא עברה" }[o.agent_doc_state], can = (canApprove() || canInvoice()) && o.status !== "בוטל";
+  return `<div class="card" id="ad2"><b>הזמנת סוכן בחשבשבת: ${esc(t)}</b>
+    ${o.agent_doc_error ? `<div class="warntxt">${esc(o.agent_doc_error)}</div>` : ""}
+    ${o.status === "בוטל" ? `<div class="warntxt">ההזמנה בוטלה באתר. צריך לסגור גם את הזמנת הסוכן בחשבשבת</div>` : agentDocSent(o) ? `<div class="mut">אי אפשר לשנות את ההזמנה באתר. שינוי עושים ידנית מול חשבשבת.</div>` : ""}
+    ${can && o.agent_doc_state !== "נקלטה" ? `<div class="row"><input id="adn" placeholder="מספר הזמנת סוכן" style="max-width:190px"><button id="add2">נקלטה בחשבשבת</button>${["בהעברה", "תקלה"].includes(o.agent_doc_state) ? `<button class="bad" id="adu">לא נקלטה, להעביר שוב</button>` : ""}</div>${o.agent_doc_state === "בהעברה" ? `<div class="mut">לבדוק בחשבשבת לפני שמעבירים שוב, כדי שלא תצא פעמיים.</div>` : ""}` : ""}</div>`;
+}
 const rpcErr = (e) => toast(e.message || "הפעולה נכשלה, נסו שוב");
 // פרטי הפריט מגיעים עם השורה, כדי שגם פריט שכבר לא בקטלוג יחושב נכון
 const LINE_COLS = "*,items(item_key,pack_qty,barcode,sort_name,category,image_url)";
@@ -845,6 +862,7 @@ async function showInvoices() {
     const ls = lines.filter((l) => l.order_id === o.id), short = ls.filter((l) => !isFull(l)), zero = ls.filter((l) => pickedUnits(l) > 0 && !(Number(l.price) > 0));
     return `<div class="card inv" data-o="${o.id}"><div class="row"><a class="grow" href="#order/${o.id}"><b>#${o.id} · ${esc(o.customer_name)}</b></a><b>₪${money(ls.reduce((s, l) => s + net(l), 0))}</b><span class="mut">לפני מע"מ</span></div>
       <div class="mut">חשבון ${esc(o.customer_account || "חסר!")} · סוכן ${o.agent_no ?? "—"} · ${ls.length} שורות</div>
+      <div class="mut">הזמנת סוכן בחשבשבת: ${o.agent_doc_no ? esc(o.agent_doc_no) : "אין עדיין מספר. החשבונית לא תעבור אוטומטית לפני שיהיה"}</div>
       ${o.export_error ? `<div class="warntxt">${esc(o.export_error)}</div>` : ""}
       ${zero.length ? `<div class="warntxt">מחיר 0: ${zero.map((l) => esc(l.item_name)).join(", ")}</div>` : ""}
       ${short.length ? `<details open><summary>חסרים (${short.length})</summary>${short.map((l) => `<div>${esc(l.item_name)}: הוזמן ${qtyText(l.packs, l.units)}, נאסף ${qtyText(l.picked_packs, l.picked_units)}</div>`).join("")}</details>` : `<div class="mut">הכל נאסף</div>`}
@@ -1038,13 +1056,14 @@ async function showUsers() {
   };
   try {
     const { users } = await callAdmin({ action: "list" });
-    $("#ul").innerHTML = `<table><thead><tr><th>שם</th><th>מייל</th><th>תפקיד</th><th>סוכן</th><th>לקוח</th><th>פעיל</th><th>מאשר חשבוניות</th><th></th></tr></thead><tbody>
+    $("#ul").innerHTML = `<table><thead><tr><th>שם</th><th>מייל</th><th>תפקיד</th><th>סוכן</th><th>לקוח</th><th>פעיל</th><th>מאשר הזמנות</th><th>מאשר חשבוניות</th><th></th></tr></thead><tbody>
       ${users.map((u) => `<tr data-u="${u.id}"><td>${esc(u.full_name)}</td><td>${esc(u.email)}</td><td>${ROLE_HE[u.role] || u.role}</td><td>${u.agent_no ?? ""}</td><td>${esc(u.customer_account || "")}</td>
-        <td>${u.active ? "כן" : "לא"}</td><td>${["admin", "approver"].includes(u.role) ? `<button class="link" data-act="${u.can_invoice ? "invoff" : "invon"}">${u.can_invoice ? "כן (לבטל)" : "לא (להפעיל)"}</button>` : ""}</td><td>${u.id === me.id ? "" : `<button class="link" data-act="${u.active ? "off" : "on"}">${u.active ? "השבתה" : "הפעלה"}</button> · <button class="link" data-act="pw">סיסמה חדשה</button>`}</td></tr>`).join("")}</tbody></table>`;
+        <td>${u.active ? "כן" : "לא"}</td><td>${["admin", "approver"].includes(u.role) ? `<button class="link" data-act="${u.can_approve ? "apoff" : "apon"}">${u.can_approve ? "כן (לבטל)" : "לא (להפעיל)"}</button>${u.can_approve_at ? `<div class="mut">${esc(users.find((x) => x.id === u.can_approve_by)?.full_name || "")} · ${new Date(u.can_approve_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}</div>` : ""}` : ""}</td><td>${["admin", "approver"].includes(u.role) ? `<button class="link" data-act="${u.can_invoice ? "invoff" : "invon"}">${u.can_invoice ? "כן (לבטל)" : "לא (להפעיל)"}</button>` : ""}</td><td>${u.id === me.id ? "" : `<button class="link" data-act="${u.active ? "off" : "on"}">${u.active ? "השבתה" : "הפעלה"}</button> · <button class="link" data-act="pw">סיסמה חדשה</button>`}</td></tr>`).join("")}</tbody></table>`;
     $("#ul").onclick = async (e) => {
       const b = e.target.closest("[data-act]"); if (!b) return; const id = b.closest("tr").dataset.u;
       try {
         if (b.dataset.act === "pw") { const p = prompt("סיסמה חדשה (8 תווים לפחות)"); if (!p) return; await callAdmin({ action: "update", id, password: p }); }
+        else if (b.dataset.act === "apon" || b.dataset.act === "apoff") { const { error } = await sb.rpc("set_can_approve", { p_user: id, p_on: b.dataset.act === "apon" }); if (error) throw error; if (id === me.id) me.can_approve = b.dataset.act === "apon"; }
         else if (b.dataset.act === "invon" || b.dataset.act === "invoff") await callAdmin({ action: "update", id, can_invoice: b.dataset.act === "invon" });
         else await callAdmin({ action: "update", id, active: b.dataset.act === "on" });
         toast("עודכן"); showUsers();
