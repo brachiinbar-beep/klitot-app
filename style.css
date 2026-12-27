@@ -680,3 +680,4 @@ tr.psub td{background:#f8fafc;font-size:13px;color:#475569}
 td.neg{color:#dc2626!important;font-weight:700}
 label.inl{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
 body.dark tr.psub td{background:#16223c;color:#cbd5e1}
+.chk input{width:100%;min-width:60px}.nowrap{white-space:nowrap}

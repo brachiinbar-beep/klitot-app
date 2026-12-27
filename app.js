@@ -164,6 +164,7 @@ function buildNav() {
   if (hasDocs || isStaff()) links.push(["#docs", me.role === "customer" ? "החשבוניות שלי" : "חשבוניות וחוב"]);
   if (me.role === "agent" || isStaff()) links.push(["#notes", isStaff() ? "הערות סוכנים" : "הערות למשרד"]);
   if (isStaff()) links.push(["#approve", "לאישור"], ["#picking", "ליקוט"], ["#invoices", "אישור חשבוניות"]);
+  if (isStaff() || me.role === "agent" || me.role === "customer") links.push(["#receipts", me.role === "customer" ? "הקבלות שלי" : "קבלות"]);
   if (isStaff()) links.push(["#promos", "מבצעים"]);
   if (me.role === "admin") links.push(["#profit", "רווחיות"]);
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
@@ -197,7 +198,7 @@ function route() {
   if (h.startsWith("#doc/")) { window.scrollTo(0, 0); return showDoc(Number(h.split("/")[1])); }
   if (h.startsWith("#order/")) return showOrder(Number(h.split("/")[1]));
   window.scrollTo(0, 0);
-  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#profit": showProfit, "#cart": showCart }[h] || showHome)();
+  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#receipts": showReceipts, "#profit": showProfit, "#cart": showCart }[h] || showHome)();
 }
 function showReset() {
   view.innerHTML = `<form class="login card" id="rf"><h1>סיסמה חדשה</h1>
@@ -315,6 +316,7 @@ const ICO = {
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>',
+  receipts: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   profit: '<path d="M3 20h18M6 16l4-5 4 3 6-8"/>',
   promos: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
@@ -421,6 +423,115 @@ async function showProfit() {
     if (v === "m") a = new Date(n.getFullYear(), n.getMonth(), 1); else if (v === "pm") { a = new Date(n.getFullYear(), n.getMonth() - 1, 1); b = new Date(n.getFullYear(), n.getMonth(), 0); } else if (v === "y") a = new Date(n.getFullYear(), 0, 1); else return;
     $("#pf").value = iso(a); $("#pt").value = iso(b); load(); };
   load();
+}
+
+
+/* ---------- קבלות ---------- */
+const RC_ST = { "ממתין לאישור": "wait", "מאושר": "ok", "נדחה": "bad", "נקלט": "done" };
+async function showReceipts() {
+  if (!(isStaff() || me.role === "agent" || me.role === "customer")) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  const canNew = isStaff() || me.role === "agent";
+  view.innerHTML = `<div class="row"><h1 class="grow">${me.role === "customer" ? "הקבלות שלי" : "קבלות"}</h1>${canNew ? `<button class="pri" id="rnew">+ קבלה חדשה</button>` : ""}${isStaff() ? `<button id="rexp">ייצוא מאושרות לחשבשבת (CSV)</button>` : ""}</div>
+    <div id="rform"></div>
+    <div class="row" style="margin:6px 0 10px"><select id="rst" style="max-width:200px"><option value="">כל הסטטוסים</option>${Object.keys(RC_ST).map((x) => `<option>${x}</option>`).join("")}</select><input id="rq" placeholder="חיפוש לקוח" style="max-width:260px"></div>
+    <div class="card" id="rlist"><div class="sk"><i></i><i></i><i></i></div></div>`;
+  let all = [];
+  const load = async () => {
+    const { data, error } = await sb.from("receipts").select("*").order("created_at", { ascending: false }).limit(500);
+    if (error) { $("#rlist").innerHTML = `<div class="empty">הקבלות עוד לא זמינות – נסו שוב בעוד כמה דקות</div>`; return; }
+    all = data; draw();
+  };
+  const cname = (a) => customers.find((c) => c.account === a)?.name || a;
+  const how = (r) => [r.cash > 0 ? `מזומן ₪${money(r.cash)}` : "", (r.checks || []).length ? `${r.checks.length} שיקים ₪${money(r.checks_total)}` : "", r.transfer_amount > 0 ? `העברה ₪${money(r.transfer_amount)}` : ""].filter(Boolean).join(" · ");
+  const draw = () => {
+    const st = $("#rst").value, w = $("#rq").value.trim();
+    const rs = all.filter((r) => (!st || r.status === st) && (!w || cname(r.account).includes(w) || r.account.includes(w)));
+    $("#rlist").innerHTML = rs.length ? `<table><thead><tr><th>#</th><th>תאריך</th><th>לקוח</th><th>אמצעי תשלום</th><th class="num">סה"כ</th><th>סטטוס</th><th>קבלה בחשבשבת</th>${isStaff() ? "<th></th>" : ""}</tr></thead><tbody>${rs.map((r) => `<tr><td>${r.id}</td><td>${dmy(r.receipt_date)}</td><td>${esc(cname(r.account))}</td><td>${esc(how(r))}</td><td class="num"><b>${money(r.total)}</b></td><td><span class="st ${RC_ST[r.status]}">${r.status}</span>${r.reject_reason ? `<div class="mut">${esc(r.reject_reason)}</div>` : ""}</td><td>${esc(r.hash_no || "")}</td>${isStaff() ? `<td class="nowrap">${r.status === "ממתין לאישור" ? `<button class="pri" data-ok="${r.id}">אישור</button> <button data-no="${r.id}">דחייה</button>` : r.status === "מאושר" ? `<button data-hn="${r.id}">נקלט – מספר קבלה</button>` : ""} <button data-pr="${r.id}">הדפסה</button></td>` : ""}</tr>`).join("")}</tbody></table>` : `<div class="empty">אין קבלות</div>`;
+  };
+  $("#rst").onchange = draw; $("#rq").oninput = draw;
+  $("#rlist").onclick = async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const upd = async (id, v) => { const { error } = await sb.from("receipts").update(v).eq("id", id); if (error) return toast("נכשל: " + error.message); toast("עודכן ✔"); load(); };
+    if (b.dataset.ok) upd(b.dataset.ok, { status: "מאושר", approved_by_name: me.full_name || me.email, approved_at: new Date().toISOString() });
+    if (b.dataset.no) { const why = prompt("סיבת הדחייה:"); if (why !== null) upd(b.dataset.no, { status: "נדחה", reject_reason: why, approved_by_name: me.full_name || me.email, approved_at: new Date().toISOString() }); }
+    if (b.dataset.hn) { const n = prompt("מספר הקבלה שהופקה בחשבשבת:"); if (n) upd(b.dataset.hn, { status: "נקלט", hash_no: n.trim(), hash_at: new Date().toISOString() }); }
+    if (b.dataset.pr) printReceipt(all.find((r) => r.id == b.dataset.pr));
+  };
+  if ($("#rexp")) $("#rexp").onclick = () => {
+    const rs = all.filter((r) => r.status === "מאושר"); if (!rs.length) return toast("אין קבלות מאושרות לייצוא");
+    const rows = [["מס' באתר", "תאריך", "חשבון לקוח", "שם לקוח", "סוג", "סכום", "מס' שיק/אסמכתא", "בנק", "סניף", "חשבון", "תאריך פירעון", "הערות"]];
+    for (const r of rs) {
+      if (r.cash > 0) rows.push([r.id, dmy(r.receipt_date), r.account, cname(r.account), "מזומן", r.cash, "", "", "", "", dmy(r.receipt_date), r.notes]);
+      for (const c of r.checks || []) rows.push([r.id, dmy(r.receipt_date), r.account, cname(r.account), "שיק", c.amount, c.no, c.bank, c.branch, c.acct, c.due ? dmy(c.due) : "", r.notes]);
+      if (r.transfer_amount > 0) rows.push([r.id, dmy(r.receipt_date), r.account, cname(r.account), "העברה", r.transfer_amount, r.transfer_ref, "", "", "", r.transfer_date ? dmy(r.transfer_date) : "", r.notes]);
+    }
+    const csv = "\ufeff" + rows.map((x) => x.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `קבלות לחשבשבת ${new Date().toLocaleDateString("he-IL").replace(/\./g, "-")}.csv`; a.click();
+  };
+  if ($("#rnew")) $("#rnew").onclick = () => receiptForm(load);
+  load();
+}
+function receiptForm(after) {
+  const box = $("#rform"); if (box.innerHTML) { box.innerHTML = ""; return; }
+  const today = new Date().toISOString().slice(0, 10);
+  box.innerHTML = `<div class="card"><h2>קבלה חדשה</h2>
+    <div class="pform">
+      <label>לקוח<input id="rcq" placeholder="חיפוש לקוח" autocomplete="off"><select id="rc"><option value="">בחרו לקוח…</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label>
+      <label>תאריך<input type="date" id="rd" value="${today}"></label>
+      <label>מזומן (₪)<input id="rcash" inputmode="decimal" placeholder="0"></label>
+      <label>העברה בנקאית (₪)<input id="rtr" inputmode="decimal" placeholder="0"></label>
+      <label>אסמכתת העברה<input id="rtref"></label>
+      <label>תאריך העברה<input type="date" id="rtd"></label>
+    </div>
+    <h3 style="margin:8px 0">שיקים</h3>
+    <table class="chk"><thead><tr><th>מס' שיק</th><th>בנק</th><th>סניף</th><th>חשבון</th><th>תאריך פירעון</th><th>סכום</th><th></th></tr></thead><tbody id="rchk"></tbody></table>
+    <button id="raddc" style="margin-top:6px">+ הוספת שיק</button>
+    <label style="display:block;margin-top:10px">הערות<input id="rn"></label>
+    <div class="row" style="margin-top:12px"><div class="grow" style="font-size:18px">סה"כ: <b id="rtot">₪0.00</b></div><button class="pri" id="rsave">שמירה ושליחה לאישור</button><button id="rcancel">ביטול</button></div></div>`;
+  const chkRow = () => `<tr><td><input data-c="no"></td><td><input data-c="bank" style="width:60px"></td><td><input data-c="branch" style="width:60px"></td><td><input data-c="acct"></td><td><input type="date" data-c="due"></td><td><input data-c="amount" inputmode="decimal" style="width:90px"></td><td><button data-rm>✕</button></td></tr>`;
+  const num = (v) => Number(String(v || "").replace(/[,₪\s]/g, "")) || 0;
+  const checks = () => [...$("#rchk").rows].map((tr) => Object.fromEntries([...tr.querySelectorAll("[data-c]")].map((i) => [i.dataset.c, i.dataset.c === "amount" ? num(i.value) : i.value.trim()]))).filter((c) => c.amount > 0 || c.no);
+  const tot = () => { const t = num($("#rcash").value) + num($("#rtr").value) + checks().reduce((x, c) => x + c.amount, 0); $("#rtot").textContent = "₪" + money(t); return t; };
+  box.oninput = tot;
+  $("#raddc").onclick = () => { $("#rchk").insertAdjacentHTML("beforeend", chkRow()); };
+  $("#rchk").onclick = (e) => { if (e.target.closest("[data-rm]")) { e.target.closest("tr").remove(); tot(); } };
+  $("#rcq").oninput = (e) => { const w = e.target.value.trim().split(/\s+/).filter(Boolean); const l = customers.filter((c) => w.every((x) => c.name.includes(x) || c.account.includes(x) || (c.city || "").includes(x))); $("#rc").innerHTML = `<option value="">בחרו לקוח… (${l.length})</option>` + l.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join(""); if (l.length === 1) $("#rc").value = l[0].account; };
+  $("#rcancel").onclick = () => { box.innerHTML = ""; };
+  $("#rsave").onclick = async () => {
+    const acc = $("#rc").value, t = tot(), ch = checks();
+    if (!acc) return toast("בחרו לקוח"); if (!(t > 0)) return toast("הקלידו סכום");
+    if (ch.some((c) => !c.no || !c.amount || !c.due)) return toast("בכל שיק צריך מספר, תאריך פירעון וסכום");
+    if (num($("#rtr").value) > 0 && !$("#rtref").value.trim()) return toast("הקלידו אסמכתת העברה");
+    const c = customers.find((x) => x.account === acc);
+    const row = { account: acc, agent_no: c?.agent_no ?? me.agent_no ?? null, created_by_name: me.full_name || me.email, receipt_date: $("#rd").value, cash: num($("#rcash").value), transfer_amount: num($("#rtr").value), transfer_ref: $("#rtref").value.trim(), transfer_date: $("#rtd").value || null, checks: ch, checks_total: ch.reduce((x, k) => x + k.amount, 0), total: t, notes: $("#rn").value.trim() };
+    $("#rsave").disabled = true;
+    const { data, error } = await sb.from("receipts").insert(row).select().single();
+    $("#rsave").disabled = false;
+    if (error) return toast("השמירה נכשלה: " + error.message);
+    box.innerHTML = ""; toast("הקבלה נשמרה ונשלחה לאישור ✔"); printReceipt(data); after();
+  };
+}
+function printReceipt(r) {
+  if (!r) return;
+  const c = customers.find((x) => x.account === r.account);
+  const w = window.open("", "_blank");
+  if (!w) return toast("הדפדפן חסם חלון הדפסה");
+  w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>אישור תשלום ${r.id}</title><style>body{font-family:Heebo,Arial,sans-serif;max-width:720px;margin:30px auto;color:#0a2537}h1{margin:0}table{width:100%;border-collapse:collapse;margin-top:14px}td,th{border:1px solid #cbd5e1;padding:6px 8px;text-align:right}th{background:#f1f5f9}.tot{font-size:22px;margin-top:14px}.mut{color:#64748b}.box{border:2px solid #0a2537;padding:16px;border-radius:6px}</style></head><body><div class="box">
+    <img src="${location.origin}${location.pathname.replace(/[^/]*$/, "")}logo.png?v=3" style="height:60px;float:left">
+    <h1>${r.hash_no ? `קבלה מס' ${esc(r.hash_no)}` : "אישור קבלת תשלום (זמני)"}</h1>
+    <div class="mut">עינבר שיווק והפצה בע"מ · מס' אישור באתר: ${r.id} · ${dmy(r.receipt_date)}</div>
+    <p><b>התקבל מאת:</b> ${esc(c?.name || r.account)} (${esc(r.account)})</p>
+    <table><thead><tr><th>אמצעי תשלום</th><th>פרטים</th><th>תאריך</th><th>סכום</th></tr></thead><tbody>
+      ${r.cash > 0 ? `<tr><td>מזומן</td><td></td><td>${dmy(r.receipt_date)}</td><td>₪${money(r.cash)}</td></tr>` : ""}
+      ${(r.checks || []).map((k) => `<tr><td>שיק</td><td>מס' ${esc(k.no)} · בנק ${esc(k.bank)} · סניף ${esc(k.branch)} · ח-ן ${esc(k.acct)}</td><td>${k.due ? dmy(k.due) : ""}</td><td>₪${money(k.amount)}</td></tr>`).join("")}
+      ${r.transfer_amount > 0 ? `<tr><td>העברה בנקאית</td><td>אסמכתא ${esc(r.transfer_ref)}</td><td>${r.transfer_date ? dmy(r.transfer_date) : ""}</td><td>₪${money(r.transfer_amount)}</td></tr>` : ""}
+    </tbody></table>
+    <div class="tot">סה"כ התקבל: <b>₪${money(r.total)}</b></div>
+    ${r.notes ? `<p>הערות: ${esc(r.notes)}</p>` : ""}
+    <p class="mut">${r.hash_no ? "" : "מסמך זה אינו קבלה רשמית. קבלה רשמית תופק מהנהלת החשבונות ותישלח בהמשך."}</p>
+    <p class="mut">התקבל ע"י: ${esc(r.created_by_name)}</p></div><script>onload=()=>print()<\/script></body></html>`);
+  w.document.close();
 }
 
 /* ---------- חיפוש כללי: מוצרים, ספקים, לקוחות, הזמנות, חשבוניות ---------- */
