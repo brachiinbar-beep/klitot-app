@@ -165,6 +165,7 @@ function buildNav() {
   if (me.role === "agent" || isStaff()) links.push(["#notes", isStaff() ? "הערות סוכנים" : "הערות למשרד"]);
   if (isStaff()) links.push(["#approve", "לאישור"], ["#picking", "ליקוט"], ["#invoices", "אישור חשבוניות"]);
   if (isStaff()) links.push(["#promos", "מבצעים"]);
+  if (me.role === "admin") links.push(["#profit", "רווחיות"]);
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${ico(h.slice(1))}<span class="nl">${t}</span>${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
   if (isStaff()) { refreshPending(); refreshNotes(); }
@@ -196,7 +197,7 @@ function route() {
   if (h.startsWith("#doc/")) { window.scrollTo(0, 0); return showDoc(Number(h.split("/")[1])); }
   if (h.startsWith("#order/")) return showOrder(Number(h.split("/")[1]));
   window.scrollTo(0, 0);
-  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#cart": showCart }[h] || showHome)();
+  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#profit": showProfit, "#cart": showCart }[h] || showHome)();
 }
 function showReset() {
   view.innerHTML = `<form class="login card" id="rf"><h1>סיסמה חדשה</h1>
@@ -314,6 +315,7 @@ const ICO = {
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>',
+  profit: '<path d="M3 20h18M6 16l4-5 4 3 6-8"/>',
   promos: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
@@ -377,6 +379,48 @@ async function showPromos() {
   };
   $("#plist").onclick = async (e) => { const b = e.target.closest("[data-del]"); if (!b) return; await sb.from("promos").update({ active: false }).eq("id", b.dataset.del); await loadPromos(); list(); };
   list();
+}
+
+
+/* ---------- רווחיות לפי לקוח ולפי ספק (מנהל בלבד) ---------- */
+async function showProfit() {
+  if (me.role !== "admin") return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  const t = new Date(), f = new Date(t.getFullYear(), t.getMonth(), 1);
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  view.innerHTML = `<div class="row"><h1 class="grow">רווחיות לקוחות</h1>
+      <label class="inl">מתאריך <input type="date" id="pf" value="${iso(f)}"></label>
+      <label class="inl">עד <input type="date" id="pt" value="${iso(t)}"></label>
+      <select id="pq" style="max-width:190px"><option value="m">החודש</option><option value="pm">חודש קודם</option><option value="y">מתחילת השנה</option><option value="c">טווח חופשי</option></select></div>
+    <input id="pqs" placeholder="סינון לקוח לפי שם או מספר" style="max-width:320px;margin-bottom:10px">
+    <div id="pk" class="cgrid"></div><div id="pw" class="mut"></div><div class="card" id="pr"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
+  let rows = [], open = null;
+  const load = async () => {
+    $("#pr").innerHTML = `<div class="sk"><i></i><i></i><i></i><i></i></div>`;
+    const { data, error } = await sb.rpc("profit_lines", { p_from: $("#pf").value, p_to: $("#pt").value });
+    if (error) { $("#pr").innerHTML = `<div class="empty">הדוח עוד לא זמין (${esc(error.message)})</div>`; return; }
+    rows = data || []; draw();
+  };
+  const pct = (p, s) => (s ? (p / s * 100).toFixed(1) + "%" : "—");
+  const draw = () => {
+    const w = $("#pqs").value.trim().split(/\s+/).filter(Boolean);
+    const rs = rows.filter((r) => w.every((x) => (r.customer_name || "").includes(x) || r.account.includes(x)));
+    const by = {}; let S = 0, C = 0, miss = new Set();
+    for (const r of rs) { const k = r.account; by[k] ??= { account: k, name: r.customer_name, sales: 0, cost: 0, sup: {} }; const b = by[k];
+      b.sales += Number(r.sales); b.cost += Number(r.cost); S += Number(r.sales); C += Number(r.cost); if (!r.has_cost) miss.add(r.item_key);
+      b.sup[r.supplier] ??= { sales: 0, cost: 0 }; b.sup[r.supplier].sales += Number(r.sales); b.sup[r.supplier].cost += Number(r.cost); }
+    const list = Object.values(by).sort((a, b) => (b.sales - b.cost) - (a.sales - a.cost));
+    $("#pk").innerHTML = `<div class="kpi"><div class="t">מכירות (לפני מע"מ)</div><div class="v">₪${money(S)}</div></div><div class="kpi"><div class="t">רווח גולמי</div><div class="v">₪${money(S - C)}</div></div><div class="kpi"><div class="t">אחוז רווח</div><div class="v">${pct(S - C, S)}</div></div>`;
+    $("#pw").textContent = miss.size ? `⚠ ל־${miss.size} פריטים אין עלות במערכת – הרווח שלהם מחושב כאילו העלות 0. צריך לטעון עלויות מחשבשבת.` : "";
+    $("#pr").innerHTML = list.length ? `<table><thead><tr><th>לקוח</th><th class="num">מכירות</th><th class="num">עלות</th><th class="num">רווח</th><th class="num">% רווח</th></tr></thead><tbody>${list.map((b) => `<tr class="prow" data-a="${esc(b.account)}"><td><b>${esc(b.name)}</b> <span class="mut">${esc(b.account)}</span> <span class="mut">${open === b.account ? "▲" : "▼"}</span></td><td class="num">${money(b.sales)}</td><td class="num">${money(b.cost)}</td><td class="num"><b>${money(b.sales - b.cost)}</b></td><td class="num ${b.sales - b.cost < 0 ? "neg" : ""}">${pct(b.sales - b.cost, b.sales)}</td></tr>${open === b.account ? Object.entries(b.sup).sort((x, y) => (y[1].sales - y[1].cost) - (x[1].sales - x[1].cost)).map(([n, v]) => `<tr class="psub"><td>↳ ${esc(n)}</td><td class="num">${money(v.sales)}</td><td class="num">${money(v.cost)}</td><td class="num">${money(v.sales - v.cost)}</td><td class="num ${v.sales - v.cost < 0 ? "neg" : ""}">${pct(v.sales - v.cost, v.sales)}</td></tr>`).join("") : ""}`).join("")}</tbody></table>` : `<div class="empty">אין חשבוניות בטווח הזה</div>`;
+  };
+  $("#pr").onclick = (e) => { const tr = e.target.closest("tr.prow"); if (!tr) return; open = open === tr.dataset.a ? null : tr.dataset.a; draw(); };
+  $("#pqs").oninput = draw;
+  $("#pf").onchange = $("#pt").onchange = () => { $("#pq").value = "c"; load(); };
+  $("#pq").onchange = (e) => { const v = e.target.value, n = new Date(); let a, b = n;
+    if (v === "m") a = new Date(n.getFullYear(), n.getMonth(), 1); else if (v === "pm") { a = new Date(n.getFullYear(), n.getMonth() - 1, 1); b = new Date(n.getFullYear(), n.getMonth(), 0); } else if (v === "y") a = new Date(n.getFullYear(), 0, 1); else return;
+    $("#pf").value = iso(a); $("#pt").value = iso(b); load(); };
+  load();
 }
 
 /* ---------- חיפוש כללי: מוצרים, ספקים, לקוחות, הזמנות, חשבוניות ---------- */

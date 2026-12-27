@@ -675,3 +675,8 @@ body.dark .kpi{background:#16223c;border-color:#2d3d60}body.dark .kpi .v{color:#
 .pform{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:8px 0}
 .pform label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
 body.dark .pcard{background:#1c2945;border-color:#2d3d60}
+tr.prow{cursor:pointer}tr.prow:hover td{background:#fff4ec!important}
+tr.psub td{background:#f8fafc;font-size:13px;color:#475569}
+td.neg{color:#dc2626!important;font-weight:700}
+label.inl{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
+body.dark tr.psub td{background:#16223c;color:#cbd5e1}
