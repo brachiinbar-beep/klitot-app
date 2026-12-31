@@ -694,3 +694,15 @@ body.dark tr.psub td{background:#16223c;color:#cbd5e1}
 .gform{display:grid;gap:10px;margin-bottom:12px}.gform h2{margin:0}.ck{display:inline-flex!important;align-items:center;gap:8px;min-height:40px}.ck input{width:22px!important;height:22px}
 .ires{display:grid;gap:4px;margin-top:4px}.ires button{text-align:start}.pre{white-space:pre-wrap}
 [data-store],#sr .card{margin-bottom:8px}#lines{margin-top:10px}
+
+/* חיפוש לקוח, ימי סוכנים וקווים */
+.ccb{position:relative;margin-top:4px}.ccb input{width:100%;padding-inline-end:38px;min-height:44px}.ccb input::-webkit-search-cancel-button{display:none}
+.ccx{position:absolute;inset-inline-end:4px;top:5px;width:34px;height:34px;padding:0;border:0!important;background:transparent!important}
+.ccr{position:absolute;z-index:30;top:100%;right:0;left:0;max-height:min(60vh,420px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px rgba(15,23,42,.25);padding:4px}
+.ccr button{display:block;width:100%;text-align:start;border:0!important;background:transparent;padding:9px 10px;color:var(--ink)}.ccr button.on,.ccr button:hover{background:rgba(148,163,184,.22)!important}
+.ccr b,.ccr button span{display:block}.ccr button span{font-size:13px;opacity:.75}.ccr .mut{padding:8px 10px}
+.card:has(.ccb){overflow:visible}
+.sqn{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#1f3150;color:#fff;font-weight:700}
+.btn.wz{display:inline-grid;place-items:center;min-height:44px;padding:6px 14px;border:1px solid var(--line);color:var(--ink);background:var(--card)}
+.pline.nxt{border-color:#2563eb;border-width:3px}.rdy{display:grid;gap:4px;max-height:50vh;overflow:auto;margin-bottom:10px}.ck input{flex:none}
+body.dark .pline{background:#1c2945;border-color:#2d3d60}body.dark .pline.full{background:#16352a}body.dark .pline.part{background:#3b2c12}body.dark .pline.red{background:#4a1520;color:#ffe4e6}
