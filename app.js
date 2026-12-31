@@ -174,6 +174,12 @@ function buildNav() {
   if (me.role === "admin") links.push(["#profit", "רווחיות"]);
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${ico(h.slice(1))}<span class="nl">${t}</span>${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#goods" && isStaff() ? ' <span class="badge" id="newN" title="מוצרים חדשים לפתיחה" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
+  if (links.length > 4) { // בטלפון: כפתור שפותח את כל המסכים במקום לגלול הצידה
+    $("#nav").insertAdjacentHTML("afterbegin", `<button type="button" id="navAll" aria-expanded="false">☰ תפריט</button>`);
+    const open = (v) => { $("#nav").classList.toggle("open", v); $("#navAll").setAttribute("aria-expanded", v); $("#navAll").textContent = v ? "✕ סגירה" : "☰ תפריט"; };
+    $("#navAll").onclick = () => open(!$("#nav").classList.contains("open"));
+    $("#nav").onclick = (e) => { if (e.target.closest("a")) open(false); };
+  }
   if (isStaff()) { refreshPending(); refreshNotes(); refreshNewItems(); }
   if (me.role === "admin") { $("#palBtn").hidden = false; $("#palBtn").onclick = openPal; }
   if (me.role === "driver") { const g = $("#gs"); if (g) g.parentNode.style.display = "none"; } else setupGlobalSearch();
