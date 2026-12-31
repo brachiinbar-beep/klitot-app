@@ -249,6 +249,7 @@ async function showHome() {
     </div>`;
   $("#toFav").onclick = () => { catFilter = FAV; };
   if (me.role === "customer") custDash();
+  if (me.role === "agent") missingToday();
   const pr = items.filter((i) => promoOf(i)).slice(0, 8);
   if (pr.length) $(".dash").insertAdjacentHTML("afterbegin", `<div class="card wide promobox"><div class="row"><h2 class="grow">🔥 מבצעים עכשיו</h2><a href="#catalog" id="toPromo">לכל המבצעים</a></div><div class="pgrid">${pr.map((i) => `<a href="#catalog" class="pcard" data-promo>${thumb(i, 70)}<span class="pn">${esc(i.name)}</span><span><b>₪${money(priceOf(i))}</b> <s class="mut">₪${money(i.price)}</s></span><span class="ptag">${promoOf(i).kind === "month" ? "מבצע החודש" : "מבצע השבוע"}</span></a>`).join("")}</div></div>`);
   document.querySelectorAll("[data-promo],#toPromo").forEach((a) => a.addEventListener("click", () => { catFilter = PROMO; search = ""; }));
@@ -344,6 +345,14 @@ const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${IC
 
 
 /* לוח הלקוח: יתרה, חשבוניות וזיכויים אחרונים */
+async function missingToday() { // לקוחות של היום שעוד לא הזמינו
+  const t0 = ilDay(new Date()), day = new Date().getDay();
+  const [v, o, l] = await Promise.all([sb.from("customer_visits").select("account,seq").eq("day", day).order("seq"), sb.from("orders").select("customer_account,created_at,status").gte("created_at", new Date(Date.now() - 864e5).toISOString()), sb.from("visit_log").select("account").eq("visit_date", t0)]);
+  if (v.error || o.error || l.error || !$(".dash")) return;
+  const done = new Set([...o.data.filter((x) => ilDay(x.created_at) === t0 && !["טיוטה", "בוטל", "נדחה"].includes(x.status)).map((x) => x.customer_account), ...l.data.map((x) => x.account)]);
+  const names = v.data.filter((x) => !done.has(x.account)).map((x) => customers.find((c) => c.account === x.account)?.name).filter(Boolean); if (!names.length) return;
+  $(".dash").insertAdjacentHTML("beforebegin", `<a class="card missing" href="#day"><b>🔔 ${names.length === 1 ? "לקוח אחד של היום עוד לא הזמין" : `${names.length} לקוחות של היום עוד לא הזמינו`}</b><div class="mut">${esc(names.slice(0, 5).join(", "))}${names.length > 5 ? ` ועוד ${names.length - 5}` : ""}</div></a>`);
+}
 async function custDash() {
   const accs = customers.map((c) => c.account); if (!accs.length && me.customer_account) accs.push(me.customer_account);
   if (!accs.length) return;
@@ -737,8 +746,34 @@ function renderCartBar() {
   if ($("#goCart")) $("#goCart").onclick = () => (location.hash = "#cart");
 }
 
+/* ---------- מה עוד להציע ללקוח, לפני שליחת הזמנה (סוכן ומשרד) ---------- */
+let tips = { acc: "", usual: [], fresh: [] }; const tipNo = new Set(); // מה שסומן "לא רוצה", עד סגירת הדף
+const canTips = () => me && (me.role === "agent" || isStaff());
+async function loadTips(acc) {
+  if (!canTips() || !acc || tips.acc === acc) return false;
+  const { data, error } = await sb.rpc("order_tips", { p_account: acc });
+  if (error || acc !== priceCust) return false;
+  tips = { acc, usual: data.usual || [], fresh: data.fresh || [] }; return true;
+}
+function tipGroups() {
+  const acc = priceCust; if (!canTips() || !acc || tips.acc !== acc) return [];
+  const used = new Set(), had = new Set(tips.usual.map((u) => u.k));
+  const free = (i) => i && !used.has(i.item_key) && !lineUnits(i, cart[i.item_key] || {}) && !tipNo.has(acc + "|" + i.item_key);
+  const take = (l, n) => { const out = l.filter(({ i }) => free(i)).slice(0, n); out.forEach(({ i }) => used.add(i.item_key)); return out; };
+  const day = (d) => d.split("-").reverse().slice(0, 2).map(Number).join(".");
+  return [
+    ["🔥 מבצעים", "הצעת לו?", take(items.filter((i) => promoOf(i)).map((i) => ({ i, note: `מבצע ₪${money(priceOf(i))} במקום ₪${money(basePrice(i))}` })), 6)],
+    ["🔁 בדרך כלל מזמין", "ועכשיו לא הזמין", take(tips.usual.map((u) => ({ i: itemByKey(u.k), note: `${u.t > 1 ? `קנה ${u.t} פעמים, ` : ""}לאחרונה ב-${day(u.l)}${Number(u.u) ? `, בערך ${n0(u.u)} יח'` : ""}` })), 8)],
+    ["✨ מוצרים חדשים", "עוד לא קנה", take(tips.fresh.filter((k) => !had.has(k) && !custBought.has(k)).map((k) => ({ i: itemByKey(k), note: `₪${money(priceOf(itemByKey(k)))} ליח'` })), 6)],
+  ].filter((g) => g[2].length);
+}
+const tipsHtml = (g) => g.length ? `<section class="card tips" id="tips"><h2>מה עוד להציע ללקוח</h2>${g.map(([t, sub, l]) => `<h3>${t} <span class="mut">${sub}</span></h3>${l.map(({ i, note }) => `<div class="tip" data-tip="${esc(i.item_key)}">${thumb(i, 44)}<div class="grow"><b>${esc(i.name)}</b><div class="mut">${esc(note)}${i.pack_qty ? ` · ${i.pack_qty} באריזה` : ""}</div></div><button class="pri" data-ta>+ אריזה</button><button data-tn>לא רוצה</button></div>`).join("")}`).join("")}</section>` : "";
+
 /* ---------- cart / send order ---------- */
+function redrawCart() { const dd = $("#dd")?.value, no = $("#notes")?.value; showCart(); if ($("#dd")) { $("#dd").value = dd || ""; $("#notes").value = no || ""; } }
 function showCart() {
+  const tg = tipGroups(), tn = tg.reduce((a, g) => a + g[2].length, 0);
+  if (canTips() && priceCust && tips.acc !== priceCust) loadTips(priceCust).then((ok) => { if (ok && location.hash === "#cart") redrawCart(); });
   const entries = Object.entries(cart).filter(([k]) => itemByKey(k));
   const { sum } = cartTotals();
   const custSel = !picksCustomer() ? "" : `<label>${hasBranches() ? "סניף" : "לקוח"}<select id="cust"><option value="">${hasBranches() ? "בחרו סניף…" : "בחירת לקוח…"}</option>
@@ -753,7 +788,7 @@ function showCart() {
       <button class="pri" id="send">שליחה לאישור</button>
       <a href="#catalog">חזרה לקטלוג להוספת פריטים</a>
     </aside>
-    <div class="cartmain"><table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th>${canDiscount() ? '<th class="num">הנחה %</th>' : ""}<th class="num">סכום</th><th></th></tr></thead><tbody>
+    <div class="cartmain">${tipsHtml(tg)}<table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th>${canDiscount() ? '<th class="num">הנחה %</th>' : ""}<th class="num">סכום</th><th></th></tr></thead><tbody>
       ${entries.map(([k, l]) => { const it = itemByKey(k); const u = lineUnits(it, l); return `<tr>
         <td>${esc(it.name)}<div class="mut">${esc(it.sort_name)} · ${esc(k)}</div></td>
         <td class="num">${l.packs || ""}</td><td class="num">${u}</td>
@@ -762,7 +797,10 @@ function showCart() {
       <tr><th colspan="${canDiscount() ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num" data-sum>₪${money(sum)}</th><th></th></tr></tbody></table>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="bad" id="clr">ריקון הסל</button></div></div></div>`
     : `<div class="empty">הסל ריק. <a href="#catalog">לקטלוג</a></div>`}`;
-  view.onclick = (e) => { const d = e.target.closest("[data-del]"); if (d) { delete cart[d.dataset.del]; saveCart(); showCart(); } };
+  view.onclick = (e) => { const d = e.target.closest("[data-del]"); if (d) { delete cart[d.dataset.del]; saveCart(); redrawCart(); return; }
+    const t = e.target.closest("[data-tip]"), k = t?.dataset.tip; if (!k) return;
+    if (e.target.closest("[data-ta]")) { const it = itemByKey(k); setLine(k, it.pack_qty ? { packs: 1, units: 0 } : { packs: 0, units: 1 }); toast("נוסף לסל"); redrawCart(); }
+    else if (e.target.closest("[data-tn]")) { tipNo.add(priceCust + "|" + k); redrawCart(); } };
   if (!entries.length) return;
   // ההנחה נשמרת תוך כדי הקלדה, בלי לבנות את המסך מחדש (אחרת הלחיצה על "שליחה" הולכת לאיבוד)
   view.oninput = (e) => {
@@ -778,13 +816,13 @@ function showCart() {
       priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {}
       $("#send").disabled = true; // לא שולחים לפני שהמחירון החדש נטען
       await loadCustPrices(); if ($("#cust")?.value !== priceCust) return; // עברו מסך או בחרו שוב
-      const dd = $("#dd").value, notes = $("#notes").value;
-      showCart(); $("#dd").value = dd; $("#notes").value = notes;
+      redrawCart();
     }
   };
   if (!hasBranches()) custCombo($("#cust"));
   $("#clr").onclick = () => { if (confirmTwice($("#clr"))) { cart = {}; saveCart(); showCart(); } };
-  $("#send").onclick = sendOrder;
+  // פעם אחת לפני השליחה: מזכירים לסוכן מה עוד אפשר להציע. לא חוסם
+  $("#send").onclick = () => { const b = $("#send"); if (!tn || b.dataset.sure) return sendOrder(); b.dataset.sure = "1"; b.textContent = "לשלוח בלי להוסיף"; $("#tips").classList.add("hot"); $("#tips").scrollIntoView({ behavior: "smooth", block: "start" }); toast(`רגע לפני: עוד ${tn} הצעות ללקוח`); };
 }
 function confirmTwice(btn) { if (btn.dataset.sure) return true; btn.dataset.sure = "1"; btn.textContent = "ללחוץ שוב לאישור"; return false; }
 async function sendOrder() {

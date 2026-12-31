@@ -715,3 +715,10 @@ body.dark .pline{background:#1c2945;border-color:#2d3d60}body.dark .pline.full{b
   header #nav.open #navAll{grid-column:1/-1;position:static;margin:0}
   #nav.open a{border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:12px 10px;min-height:46px;white-space:normal}
 }
+
+/* הצעות לסוכן לפני שליחה */
+.tips{margin-bottom:14px;scroll-margin-top:80px}.tips h2{margin-top:0}.tips h3{margin:14px 0 4px;font-size:16px}.tips h3 .mut{font-weight:400;font-size:14px}
+.tip{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.tip .grow{min-width:0}.tip button{min-height:44px;white-space:nowrap}
+.tips.hot{outline:3px solid var(--c-accent,#d97706);outline-offset:2px}
+.missing{display:block;margin:12px 0;text-decoration:none;color:inherit;border-inline-start:5px solid #d97706!important}
+@media (max-width:560px){.tip{flex-wrap:wrap}.tip .grow{flex:1 1 calc(100% - 60px)}.tip button{flex:1}}
