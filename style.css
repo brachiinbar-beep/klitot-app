@@ -681,3 +681,16 @@ td.neg{color:#dc2626!important;font-weight:700}
 label.inl{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
 body.dark tr.psub td{background:#16223c;color:#cbd5e1}
 .chk input{width:100%;min-width:60px}.nowrap{white-space:nowrap}
+
+/* קבלת סחורה ומחסן */
+.gtabs{gap:8px;margin-bottom:12px}.gtabs a{padding:9px 14px;border:1px solid var(--line);border-radius:10px;text-decoration:none;color:var(--ink);background:var(--card)}
+.gtabs a.on{font-weight:700;border-color:currentColor;color:var(--red)}
+.cam{display:inline-flex!important;align-items:center;gap:6px;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-weight:700}
+.phs{display:inline-flex;flex-wrap:wrap;gap:6px}.ph1{position:relative}.ph1 a{display:grid;place-items:center;width:72px;height:72px;border-radius:8px;background:#e2e8f0;color:#1f3150;overflow:hidden}
+.ph1 img{width:100%;height:100%;object-fit:cover}.ph1 button{position:absolute;top:-6px;inset-inline-start:-6px;min-height:0!important;width:26px;height:26px;padding:0;border-radius:50%}
+.pline.red{border-color:#c81e1e;background:#fdecec;color:#3b0a0a}
+.stamp{display:inline-block;margin-bottom:6px;padding:4px 14px;border:4px solid #c81e1e;border-radius:6px;color:#c81e1e;font-size:24px;font-weight:900;transform:rotate(-4deg)}
+.stopbar{margin:12px 0;padding:14px;border-radius:12px;background:#b91c1c;color:#fff;font-size:20px;font-weight:700}.stopbar div{font-size:16px;font-weight:400}
+.gform{display:grid;gap:10px;margin-bottom:12px}.gform h2{margin:0}.ck{display:inline-flex!important;align-items:center;gap:8px;min-height:40px}.ck input{width:22px!important;height:22px}
+.ires{display:grid;gap:4px;margin-top:4px}.ires button{text-align:start}.pre{white-space:pre-wrap}
+[data-store],#sr .card{margin-bottom:8px}#lines{margin-top:10px}

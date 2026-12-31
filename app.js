@@ -7,7 +7,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => (Number(n) || 0).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const view = $("#view");
-const ROLE_HE = { admin: "מנהלת", approver: "מאשר", agent: "סוכן", customer: "לקוח", uploader: "מעלה מסמכים", picker: "מלקט", connector: "חיבור לחשבשבת" };
+const ROLE_HE = { admin: "מנהלת", approver: "מאשר", agent: "סוכן", customer: "לקוח", uploader: "מעלה מסמכים", picker: "מלקט ומחסנאי", connector: "חיבור לחשבשבת" };
 const STATUS_CLASS = { "ממתין לאישור": "wait", "מאושר": "ok", "בליקוט": "pick", "לוקט": "pick", "אושר לחשבונית": "ok", "יוצא לחשבשבת": "done", "נקלט": "done", "נדחה": "bad", "בוטל": "" };
 
 let me = null;          // { id, email, role, full_name, agent_no, customer_account }
@@ -97,7 +97,7 @@ async function boot() {
   hasDocs = !!(await sb.from("customer_balances").select("account").limit(1)).data?.length;
   await Promise.all([loadCustPrices(), loadPromos().catch(() => {})]); // אחרי שרשימת הסניפים ידועה
   buildNav();
-  if (!NEED_PW && !/^#(order|pick|doc)\//.test(location.hash)) history.replaceState(null, "", location.pathname + "#home"); // כניסה תמיד לראשי
+  if (!NEED_PW && !/^#(order|pick|doc|goods)\//.test(location.hash)) history.replaceState(null, "", location.pathname + "#home"); // כניסה תמיד לראשי
   addEventListener("hashchange", route);
   addEventListener("keydown", (e) => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); if (location.hash !== "#catalog") location.hash = "#catalog"; setTimeout(() => $("#q")?.focus(), 50); } });
   route();
@@ -160,10 +160,10 @@ async function loadData() {
 
 /* ---------- nav / routing ---------- */
 function buildNav() {
-  const links = me.role === "picker" ? [["#picking", "ליקוט"]] : [["#home", "ראשי"], ["#catalog", "קטלוג והזמנה"], ["#orders", isStaff() ? "כל ההזמנות" : "ההזמנות שלי"]];
+  const links = me.role === "picker" ? [["#picking", "ליקוט"], ["#goods", "קבלת סחורה"], ["#shelf", "מחסן"]] : [["#home", "ראשי"], ["#catalog", "קטלוג והזמנה"], ["#orders", isStaff() ? "כל ההזמנות" : "ההזמנות שלי"]];
   if (hasDocs || isStaff()) links.push(["#docs", me.role === "customer" ? "החשבוניות שלי" : "חשבוניות וחוב"]);
   if (me.role === "agent" || isStaff()) links.push(["#notes", isStaff() ? "הערות סוכנים" : "הערות למשרד"]);
-  if (isStaff()) links.push(["#approve", "לאישור"], ["#picking", "ליקוט"], ["#invoices", "אישור חשבוניות"]);
+  if (isStaff()) links.push(["#approve", "לאישור"], ["#picking", "ליקוט"], ["#goods", "קבלת סחורה"], ["#shelf", "מחסן"], ["#invoices", "אישור חשבוניות"]);
   if (isStaff() || me.role === "agent" || me.role === "customer") links.push(["#receipts", me.role === "customer" ? "הקבלות שלי" : "קבלות"]);
   if (isStaff()) links.push(["#promos", "מבצעים"]);
   if (me.role === "admin") links.push(["#profit", "רווחיות"]);
@@ -190,15 +190,16 @@ async function refreshPending() {
 }
 function route() {
   let h = location.hash || "#home";
-  if (me.role === "picker" && h !== "#reset" && !h.startsWith("#pick")) h = "#picking"; // מלקט רואה רק ליקוט
+  if (me.role === "picker" && h !== "#reset" && !/^#(pick|goods|shelf)/.test(h)) h = "#picking"; // מלקט רואה רק ליקוט
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", h.startsWith(a.dataset.h)));
   { const n = $("#nav"), a = $("#nav a.on"); if (a && n.scrollWidth > n.clientWidth) n.scrollLeft += a.getBoundingClientRect().left - n.getBoundingClientRect().left - (n.clientWidth - a.offsetWidth) / 2; } // הלשונית הפעילה תמיד נראית
   if (h === "#reset") return showReset();
   if (h.startsWith("#pick/")) { window.scrollTo(0, 0); return showPick(Number(h.split("/")[1])); }
+  if (h.startsWith("#goods/")) { window.scrollTo(0, 0); return showReceive(Number(h.split("/")[1])); }
   if (h.startsWith("#doc/")) { window.scrollTo(0, 0); return showDoc(Number(h.split("/")[1])); }
   if (h.startsWith("#order/")) return showOrder(Number(h.split("/")[1]));
   window.scrollTo(0, 0);
-  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#receipts": showReceipts, "#profit": showProfit, "#cart": showCart }[h] || showHome)();
+  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#goods": showGoods, "#goods-returns": showReturns, "#goods-rules": showRules, "#shelf": showShelf, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#receipts": showReceipts, "#profit": showProfit, "#cart": showCart }[h] || showHome)();
 }
 function showReset() {
   view.innerHTML = `<form class="login card" id="rf"><h1>סיסמה חדשה</h1>
@@ -309,6 +310,8 @@ const ICO = {
   docs: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   notes: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   approve: '<path d="M20 6L9 17l-5-5"/>',
+  goods: '<path d="M12 3v11M8 10l4 4 4-4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+  shelf: '<path d="M4 3v18M20 3v18M4 9h16M4 17h16M8 5h4v4H8zM12 13h5v4h-5z"/>',
   picking: '<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/>',
   invoices: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.5.7 4 2.8 4 6"/>',
@@ -953,6 +956,8 @@ async function showPick(id) {
   const { data: o } = await sb.from("orders").select("*").eq("id", id).single();
   if (!o) { view.innerHTML = `<div class="empty">ההזמנה לא נמצאה</div>`; return; }
   let lines; try { lines = await linesOf([id]); } catch (e) { return rpcErr(e); }
+  let at = []; try { at = (await sb.from("shelf_stock").select("item_key,level,place,expiry").in("item_key", lines.map((l) => l.item_key)).gt("units", 0).order("expiry")).data || []; } catch {}
+  const where = (l) => ["למטה", "למעלה"].map((v) => { const s = at.find((x) => x.item_key === l.item_key && x.level === v); return s ? `${v} ${s.place}` : ""; }).filter(Boolean).join(" · ");
   const cat = (l) => l.items?.category || "שונות";
   lines.sort((a, b) => (CAT_ORDER.indexOf(cat(a)) + 1 || 99) - (CAT_ORDER.indexOf(cat(b)) + 1 || 99) || (a.items?.sort_name || "").localeCompare(b.items?.sort_name || "", "he") || a.item_name.localeCompare(b.item_name, "he"));
   const edit = o.status === "בליקוט" && (o.picker_id === me.id || isStaff());
@@ -963,7 +968,7 @@ async function showPick(id) {
     ${edit ? `<div class="pickbar"><span class="grow" id="pp"></span><button id="prl">שחרור</button><button class="pri" id="pf">סיום ליקוט</button></div>` : ""}`;
   const html = (l) => {
     const st = !isMarked(l) ? "" : isFull(l) ? "full" : "part"; const it = { item_key: l.item_key, sort_name: l.items?.sort_name, image_url: l.items?.image_url };
-    return `<div class="pline ${st}" data-l="${l.id}">${thumb(it, 64)}<div class="grow"><b>${esc(l.item_name)}</b><div class="mut">${esc(l.items?.sort_name || "")} · ${esc(l.items?.barcode || "בלי ברקוד")} · מפתח ${esc(l.item_key)}</div>
+    return `<div class="pline ${st}" data-l="${l.id}">${thumb(it, 64)}<div class="grow"><b>${esc(l.item_name)}</b><div class="mut">${esc(l.items?.sort_name || "")} · ${esc(l.items?.barcode || "בלי ברקוד")} · מפתח ${esc(l.item_key)}</div>${where(l) ? `<div>📍 ${esc(where(l))}</div>` : ""}
       <div class="ord">להביא: <b>${qtyText(l.packs, l.units)}</b>${Number(l.items?.pack_qty) ? ` <span class="mut">(${Number(l.items.pack_qty)} באריזה)</span>` : ""}</div>
       ${noPack(l) ? `<div class="warntxt">לא רשום כמה יש באריזה. לספור ולרשום ביחידות.</div>` : ""}
       ${isMarked(l) ? `<div class="res">${st === "full" ? "✔ נאסף" : pickedUnits(l) ? `נאסף חלק: ${qtyText(l.picked_packs, l.picked_units)}` : "✖ חסר"}</div>` : ""}
@@ -1001,6 +1006,260 @@ async function showPick(id) {
     const { error } = await sb.rpc("pick_finish", { p_order: id }); if (error) { rpcErr(error); return showPick(id); }
     toast("הליקוט הסתיים ועבר לאישור חשבונית"); location.hash = "#picking";
   };
+}
+
+/* ---------- קבלת סחורה, חזרות לספק ונוהל ספקים ---------- */
+const canReceive = () => me && (me.role === "picker" || isStaff());
+const GR_ST = { "בקבלה": "pick", "ממתין לחתימות": "wait", "ממתין להתאמה": "wait", "הותאם": "done", "הפרש מול חשבונית": "bad" };
+const n0 = (v) => Number(v || 0).toLocaleString("he-IL", { maximumFractionDigits: 2 });
+const numIn = (v) => { const t = String(v ?? "").replace(/[,\s]/g, ""); return t === "" ? null : /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; };
+const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; };
+const ilDay = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+const supplierNames = (rules = []) => [...new Set([...items.map((i) => i.sort_name), ...rules.map((r) => r.supplier)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+const webviewNote = () => (IN_WEBVIEW ? `<div class="card warntxt">צילום והדפסה לא עובדים מתוך האפליקציה. צריך לפתוח את inbarshv.co.il בכרום.</div>` : "");
+const busy = async (b, fn) => { if (b.disabled) return; b.disabled = true; try { await fn(); } catch (e) { rpcErr(e); } finally { b.disabled = false; } };
+const goodsTabs = (on) => `<div class="row gtabs">${[["#goods", "קבלות"], ["#goods-returns", "חזרות לספק"], ["#goods-rules", "נוהל ספקים"]].map(([h, t]) => `<a href="${h}" class="${h === on ? "on" : ""}">${t}</a>`).join("")}</div>`;
+
+async function shrink(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("התמונה לא נקראה"))), "image/jpeg", 0.8));
+}
+async function uploadPhotos(id, files) {
+  const out = [];
+  for (const f of files) {
+    const pdf = f.type === "application/pdf"; let body = f;
+    if (!pdf) { try { body = await shrink(f); } catch { throw new Error("התמונה לא נקראה, צריך לצלם שוב"); } }
+    const path = `${id}/${crypto.randomUUID()}.${pdf ? "pdf" : "jpg"}`;
+    const { error } = await sb.storage.from("goods").upload(path, body, { contentType: pdf ? "application/pdf" : "image/jpeg" });
+    if (error) throw new Error("ההעלאה נכשלה, צריך לנסות שוב");
+    out.push(path);
+  }
+  return out;
+}
+const photoBox = (paths, del = false) => `<span class="phs">${(paths || []).map((p) => `<span class="ph1"><a data-ph="${esc(p)}" target="_blank" rel="noopener">${p.endsWith(".pdf") ? "PDF" : ""}</a>${del ? `<button type="button" data-delph="${esc(p)}" aria-label="הסרת התמונה">✕</button>` : ""}</span>`).join("")}</span>`;
+async function fillPhotos(root = view) {
+  const els = [...root.querySelectorAll("a[data-ph]:not([href])")]; if (!els.length) return;
+  const { data } = await sb.storage.from("goods").createSignedUrls([...new Set(els.map((e) => e.dataset.ph))], 3600);
+  const m = new Map((data || []).map((d) => [d.path, d.signedUrl]));
+  els.forEach((e) => { const u = m.get(e.dataset.ph); if (!u) return; e.href = u; if (!e.dataset.ph.endsWith(".pdf")) e.innerHTML = `<img src="${esc(u)}" alt="צילום">`; });
+}
+const camBtn = (id, text, pdf = false) => `<label class="cam">📷 ${text}<input type="file" id="${id}" accept="image/*${pdf ? ",application/pdf" : ""}" ${pdf ? "" : `capture="environment"`} multiple hidden></label>`;
+
+async function showGoods() {
+  if (!canReceive()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods")}${webviewNote()}
+    <form class="card row" id="gn"><label class="grow">ספק<input id="gsup" list="sups" autocomplete="off" required></label><label>מספר תעודת משלוח<input id="gno" autocomplete="off"></label><button class="pri">התחלת קבלה</button></form>
+    <datalist id="sups">${supplierNames().map((s) => `<option value="${esc(s)}">`).join("")}</datalist><div id="gl"><div class="sk"><i></i><i></i><i></i></div></div>`;
+  $("#gn").onsubmit = (e) => { e.preventDefault(); busy($("#gn button"), async () => { location.hash = "#goods/" + (await rpc("goods_start", { p_supplier: $("#gsup").value, p_note_no: $("#gno").value })); }); };
+  const { data, error } = await sb.from("goods_receipts").select("*,goods_lines(accepted_units,stored_at,refused)").order("created_at", { ascending: false }).limit(200);
+  if (!$("#gl")) return;
+  if (error) { $("#gl").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(error.message)}</div>`; return; }
+  const toStore = (r) => !["בקבלה", "ממתין לחתימות"].includes(r.status) && r.goods_lines.some((l) => l.accepted_units > 0 && !l.stored_at);
+  const row = (r) => `<a class="pickrow" href="#goods/${r.id}"><span class="oid">#${r.id}</span><span class="grow"><b>${esc(r.supplier)}</b><span class="mut">${dmy(ilDay(r.created_at))} · ${esc(r.received_by_name)} · ${r.goods_lines.length} פריטים${r.goods_lines.some((l) => l.refused) ? ` · ${r.goods_lines.filter((l) => l.refused).length} לא התקבלו` : ""}</span>${r.return_reason ? `<span class="warntxt">הוחזר לתיקון: ${esc(r.return_reason)}</span>` : ""}</span><span class="st ${GR_ST[r.status]}">${r.status}</span></a>`;
+  const seen = new Set(), sec = (t, f) => { const a = data.filter((r) => !seen.has(r.id) && f(r)); a.forEach((r) => seen.add(r.id)); return a.length ? `<h2>${t} (${a.length})</h2>${a.map(row).join("")}` : ""; };
+  $("#gl").innerHTML = sec("בקבלה", (r) => r.status === "בקבלה") + sec("מחכות לחתימת הנהג", (r) => r.status === "ממתין לחתימות") + sec("מחכות לאחסון", toStore)
+    + (isStaff() ? sec("להתאמה מול חשבונית", (r) => r.status === "ממתין להתאמה") : "") + sec("קודמות", () => true) || `<div class="empty">אין עדיין קבלות</div>`;
+}
+
+async function showReceive(id) {
+  if (!canReceive()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<div class="sk"><i></i><i></i><i></i></div>`;
+  const [{ data: r }, { data: lines }] = await Promise.all([sb.from("goods_receipts").select("*").eq("id", id).maybeSingle(), sb.from("goods_lines").select("*").eq("receipt_id", id).order("id")]);
+  if (!r || !lines) { view.innerHTML = `<div class="empty">הקבלה לא נמצאה</div>`; return; }
+  const [{ data: rule }, { data: rets }] = await Promise.all([sb.from("supplier_rules").select("*").eq("supplier", r.supplier).maybeSingle(),
+    sb.from("supplier_returns").select("*").eq("supplier", r.supplier).or(`status.eq.ממתין לנהג,receipt_id.eq.${id}`).order("id")]);
+  if (location.hash !== "#goods/" + id) return;
+  const again = () => showReceive(id), own = r.received_by === me.id || isStaff(), open = r.status === "בקבלה" && own, sign = r.status === "ממתין לחתימות" && own, closed = !["בקבלה", "ממתין לחתימות"].includes(r.status);
+  const red = lines.filter((l) => l.refused && !l.returned), wait = (rets || []).filter((b) => b.status === "ממתין לנהג" && b.skip_receipt !== id);
+  const lineHtml = (l) => `<div class="pline ${l.refused ? "red" : ""}" data-l="${l.id}">${photoBox(l.photos)}<div class="grow">
+      ${l.refused ? `<div class="stamp">לא לקלוט</div>` : ""}<b>${esc(l.item_name)}</b><div class="mut">${esc(l.barcode)}</div>
+      <div class="ord">הגיעו <b>${n0(l.total_units)}</b> יחידות${l.packs > 0 ? ` <span class="mut">(${n0(l.packs)} אריזות של ${n0(l.pack_qty)}${l.units > 0 ? ` + ${n0(l.units)}` : ""})</span>` : ""}</div>
+      <div>${l.expiry ? `תוקף ${dmy(l.expiry)}` : l.no_expiry ? "בלי תוקף" : "חסר תוקף"} · ${l.kosher ? esc(l.kosher) : "חסרה כשרות"} · ${l.pesach === "כן" ? "כשר לפסח" : l.pesach === "לא" ? "לא כשר לפסח" : "לא סומן פסח"}</div>
+      ${l.damaged_units > 0 ? `<div class="warntxt">שבור או פגום: ${n0(l.damaged_units)}</div>` : ""}${l.expected_units != null && Number(l.expected_units) !== Number(l.total_units) ? `<div class="warntxt">בתעודה ${n0(l.expected_units)}, ${Number(l.expected_units) > Number(l.total_units) ? "חסר" : "עודף"} ${n0(Math.abs(l.expected_units - l.total_units))}</div>` : ""}
+      ${l.refused ? `<div class="warntxt">${esc([l.short_text, l.refuse_note].filter(Boolean).join(" · "))}</div>${l.returned ? `<div class="res">✔ חזר לנהג</div>` : ""}` : ""}${l.remark ? `<div class="mut">${esc(l.remark)}</div>` : ""}
+      ${open ? `<div class="row">${l.refused ? `<button class="${l.returned ? "" : "bad"}" data-a="ret">${l.returned ? "ביטול: לא חזר לנהג" : "החזרתי לנהג"}</button>` : ""}<button data-a="edit">תיקון</button><button data-a="del">מחיקה</button></div>` : ""}</div></div>`;
+  view.innerHTML = `<div class="row"><h1 class="grow">קבלה ${r.id} · ${esc(r.supplier)}</h1><a href="#goods">לכל הקבלות</a></div>${webviewNote()}
+    <div class="card"><span class="st ${GR_ST[r.status]}">${r.status}</span> <span class="mut">${dmy(ilDay(r.created_at))} · ${esc(r.received_by_name)}</span>
+      ${r.return_reason ? `<div class="warntxt">הוחזר לתיקון: ${esc(r.return_reason)}</div>` : ""}
+      <div>${rule ? `<b>נוהל הספק:</b> תוקף של ${rule.min_days} ימים לפחות${rule.rules ? `<div class="pre">${esc(rule.rules)}</div>` : ""}` : `<span class="warntxt">לא הוגדר לספק הזה מינימום תוקף</span>`}</div>
+      ${open ? `<div class="row"><label>מספר תעודה<input id="gno" value="${esc(r.note_no)}"></label><label class="grow">הערות<input id="grm" value="${esc(r.remarks)}"></label>${camBtn("gnp", "צילום התעודה")}</div>` : `<div>תעודה: ${esc(r.note_no || "לא נרשמה")}${r.remarks ? ` · ${esc(r.remarks)}` : ""}</div>`}${photoBox(r.note_photos)}</div>
+    ${open && (red.length || wait.length) ? `<div class="stopbar">⛔ לא לשחרר את הנהג${red.length ? `<div>להחזיר לו: ${red.map((l) => esc(l.item_name)).join(", ")}</div>` : ""}${wait.length ? `<div>צריך לקחת חזרות: ${wait.map((b) => esc(b.item_name)).join(", ")}</div>` : ""}</div>` : ""}
+    ${(rets || []).length ? `<h2>חזרות של הספק (${rets.length})</h2>${rets.map((b) => `<div class="card row" data-r="${b.id}"><span class="grow"><b>${esc(b.item_name)}</b> · ${n0(b.units)} יחידות${b.reason ? ` · ${esc(b.reason)}` : ""}${b.skip_receipt === id ? `<div class="warntxt">הנהג לא לקח: ${esc(b.skip_reason)}</div>` : ""}</span>${b.receipt_id === id ? `<b>✔ הנהג לקח</b>` : ""}${open ? (b.receipt_id === id || b.skip_receipt === id ? `<button data-a="undo">ביטול הסימון</button>` : `<button class="pri" data-a="took">הנהג לקח</button><button data-a="skip">לא לקח</button>`) : ""}</div>`).join("")}` : ""}
+    <h2>פריטים (${lines.length})</h2>${open ? `<div id="lf"></div><button class="pri big" id="addl">+ פריט שהגיע</button>` : ""}<div id="lines">${lines.map(lineHtml).join("")}</div>
+    ${open ? `<div class="card row"><label class="grow">שם הנהג<input id="drv" value="${esc(r.driver_name)}"></label><button class="pri" id="fin" ${lines.length ? "" : "disabled"}>סיום והדפסה לחתימה</button></div>` : ""}
+    ${sign ? `<div class="card"><b>המחסנאי והנהג חותמים על הדף שלנו, לא על החשבונית.</b><div class="row"><button class="pri" id="prn">הדפסת הדף</button>${camBtn("sgn", "צילום הדף החתום")}<button id="back">חזרה לתיקון</button></div></div>` : ""}
+    ${closed ? `<div class="card row"><span class="grow">נהג: ${esc(r.driver_name)} · הדף החתום:</span>${photoBox(r.signed_photos)}<button id="prn">הדפסה</button></div>${storeHtml(lines)}` : ""}
+    ${closed && isStaff() ? matchHtml(r, lines) : ""}`;
+  fillPhotos();
+  const pr = () => printGoods(r, lines, (rets || []).filter((b) => b.receipt_id === id || b.skip_receipt === id));
+  if ($("#prn")) $("#prn").onclick = pr;
+  if ($("#back")) $("#back").onclick = (e) => busy(e.target, async () => { await rpc("goods_reopen", { p_receipt: id, p_reason: "" }); again(); });
+  if ($("#sgn")) $("#sgn").onchange = async (e) => { try { toast("מעלה..."); await rpc("goods_sign", { p_receipt: id, p_photos: await uploadPhotos(id, e.target.files) }); toast("הקבלה נסגרה. אפשר לשחרר את הנהג"); again(); } catch (x) { rpcErr(x); } };
+  if (closed) { bindStore(lines, again); if (isStaff()) bindMatch(r, lines, again); }
+  if (!open) return;
+  const saveHead = (ph = r.note_photos) => rpc("goods_update", { p_receipt: id, p_note_no: $("#gno").value, p_remarks: $("#grm").value, p_note_photos: ph });
+  $("#gno").onchange = $("#grm").onchange = () => saveHead().catch(rpcErr);
+  $("#gnp").onchange = async (e) => { try { toast("מעלה..."); await saveHead([...r.note_photos, ...(await uploadPhotos(id, e.target.files))]); again(); } catch (x) { rpcErr(x); } };
+  $("#addl").onclick = () => lineForm(id, null, again);
+  $("#fin").onclick = (e) => busy(e.target, async () => { await rpc("goods_finish", { p_receipt: id, p_driver: $("#drv").value }); await again(); $("#prn")?.scrollIntoView({ block: "center" }); toast("עכשיו מדפיסים את הדף וחותמים"); });
+  view.onclick = (e) => {
+    const b = e.target.closest("button[data-a]"); if (!b) return; const a = b.dataset.a, l = lines.find((x) => String(x.id) === b.closest("[data-l]")?.dataset.l), ret = Number(b.closest("[data-r]")?.dataset.r);
+    if (a === "edit") return lineForm(id, l, again);
+    if (a === "del" && !confirmTwice(b)) return;
+    let why = ""; if (a === "skip") { why = prompt("למה הנהג לא לקח?"); if (!why) return; }
+    busy(b, async () => {
+      if (a === "ret") await rpc("goods_returned", { p_receipt: id, p_line: l.id, p_on: !l.returned });
+      if (a === "del") await rpc("goods_line_delete", { p_receipt: id, p_line: l.id });
+      if (["took", "skip", "undo"].includes(a)) await rpc("return_driver", { p_receipt: id, p_return: ret, p_took: a === "undo" ? null : a === "took", p_why: why });
+      again();
+    });
+  };
+}
+
+function itemPicker(box, onPick, ph = "שם פריט או ברקוד") {
+  box.innerHTML = `<input data-iq placeholder="${ph}" autocomplete="off"><div class="ires"></div>`;
+  const q = box.querySelector("input"), res = box.querySelector(".ires"); let hits = [];
+  const find = (t) => { const w = t.trim().split(/\s+/).filter(Boolean); if (!w.length) return []; const ex = items.filter((i) => i.barcode && i.barcode === t.trim()); return ex.length ? ex : items.filter((i) => w.every((x) => i.name.includes(x) || (i.barcode || "").includes(x) || i.item_key.includes(x))).slice(0, 8); };
+  const choose = (i) => { q.value = i.name; res.innerHTML = ""; onPick(i); };
+  q.oninput = () => { onPick(null); hits = find(q.value); if (hits.length === 1 && hits[0].barcode === q.value.trim()) return choose(hits[0]); res.innerHTML = hits.map((i, n) => `<button type="button" data-n="${n}">${esc(i.name)} <span class="mut">${esc(i.sort_name || "")} · ${esc(i.barcode || "")}</span></button>`).join(""); };
+  q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); if (hits.length === 1) choose(hits[0]); } }; // קורא ברקוד שולח Enter
+  res.onclick = (e) => { const b = e.target.closest("button"); if (b) choose(hits[b.dataset.n]); };
+  return { input: q, choose };
+}
+
+function lineForm(id, l, done) {
+  const box = $("#lf"); let it = l?.item_key ? itemByKey(l.item_key) || { item_key: l.item_key, name: l.item_name } : null, photos = [...(l?.photos || [])];
+  box.innerHTML = `<form class="card gform" id="gf"><h2>${l ? "תיקון פריט" : "פריט שהגיע"}</h2>
+    <div class="row">${camBtn("lp", "צילום הסחורה")}<span id="lph">${photoBox(photos, true)}</span></div><div class="mut">לצלם כך שרואים את הברקוד, התוקף והכשרות</div>
+    <div id="ip"></div><div class="mut" id="newit" hidden>הפריט לא בקטלוג, הוא יירשם לפי השם שכתבתם</div>
+    <div class="grid2"><label>אריזות<input name="packs" inputmode="decimal" value="${l && l.packs > 0 ? Number(l.packs) : ""}"></label><label>יחידות באריזה<input name="pack_qty" inputmode="decimal" value="${l ? Number(l.pack_qty) || "" : ""}"></label>
+      <label>יחידות בודדות<input name="units" inputmode="decimal" value="${l && l.units > 0 ? Number(l.units) : ""}"></label><label>מתוכן שבור או פגום<input name="damaged_units" inputmode="decimal" value="${l && l.damaged_units > 0 ? Number(l.damaged_units) : ""}"></label>
+      <label>סה"כ יחידות בתעודה<input name="expected_units" inputmode="decimal" value="${l?.expected_units != null ? Number(l.expected_units) : ""}"></label><label>תוקף<input name="expiry" type="date" value="${l?.expiry || ""}"></label></div>
+    <label class="ck"><input type="checkbox" name="no_expiry" ${l?.no_expiry ? "checked" : ""}> מוצר בלי תוקף</label>
+    <label>כשרות<input name="kosher" list="kosh" value="${esc(l?.kosher || "")}"></label><datalist id="kosh">${["בד\"ץ העדה החרדית", "הרב לנדא", "חתם סופר", "בד\"ץ בית יוסף", "הרב רובין", "הרב מחפוד", "הרבנות", "לא מזון"].map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
+    <div class="row"><b>כשר לפסח?</b>${["כן", "לא"].map((p) => `<label class="ck"><input type="radio" name="pesach" value="${p}" ${l?.pesach === p ? "checked" : ""}> ${p}</label>`).join("")}</div>
+    <label>לא מקבלים את הפריט, הסיבה<input name="refuse_note" list="rfs" value="${esc(l?.refuse_note || "")}" placeholder="ריק = מקבלים"></label><datalist id="rfs"><option value="אין כשרות"><option value="לא הוזמן"><option value="הגיע פגום"></datalist>
+    <label>הערה<input name="remark" value="${esc(l?.remark || "")}"></label>
+    <div class="row"><button class="pri" id="lsv">שמירה</button><button type="button" id="lcx">ביטול</button></div></form>`;
+  const f = $("#gf"), pick = itemPicker($("#ip"), (i) => { it = i; $("#newit").hidden = !!i || !pick?.input.value; if (i && !f.pack_qty.value) f.pack_qty.value = Number(i.pack_qty) || ""; });
+  if (l) pick.input.value = l.item_name;
+  $("#lp").onchange = async (e) => {
+    const files = [...e.target.files]; e.target.value = ""; $("#lsv").disabled = true; toast("מעלה...");
+    try { photos.push(...(await uploadPhotos(id, files))); if (!$("#lph")) return; $("#lph").innerHTML = photoBox(photos, true); fillPhotos(box);
+      if (!it && "BarcodeDetector" in window) for (const x of files) { const c = await new BarcodeDetector().detect(await createImageBitmap(x)).catch(() => []); const hit = items.find((i) => i.barcode && c.some((k) => k.rawValue === i.barcode)); if (hit) { pick.choose(hit); toast("הפריט זוהה מהברקוד"); break; } }
+    } catch (x) { rpcErr(x); } finally { if ($("#lsv")) $("#lsv").disabled = false; }
+  };
+  $("#lph").onclick = (e) => { const b = e.target.closest("[data-delph]"); if (b) { photos = photos.filter((p) => p !== b.dataset.delph); $("#lph").innerHTML = photoBox(photos, true); fillPhotos(box); } };
+  $("#lcx").onclick = () => { box.innerHTML = ""; };
+  f.onsubmit = (e) => { e.preventDefault(); busy($("#lsv"), async () => {
+    const v = Object.fromEntries(new FormData(f)), nums = {};
+    for (const k of ["packs", "pack_qty", "units", "damaged_units", "expected_units"]) { nums[k] = numIn(v[k]); if (Number.isNaN(nums[k])) throw new Error("צריך לרשום כמות במספרים"); }
+    if (!photos.length) throw new Error("קודם מצלמים את הסחורה");
+    await rpc("goods_line_save", { p_receipt: id, p_line: l?.id ?? null, p: { ...nums, item_key: it?.item_key || "", item_name: pick.input.value, expiry: v.expiry, no_expiry: !!v.no_expiry, kosher: v.kosher, pesach: v.pesach || "", refuse_note: v.refuse_note, remark: v.remark, photos } });
+    await done();
+  }); };
+  box.scrollIntoView({ block: "start" }); fillPhotos(box);
+}
+
+function printGoods(r, lines, rets) {
+  const w = window.open("", "_blank"); if (!w) return toast("הדפדפן חסם חלון הדפסה");
+  const ok = lines.filter((l) => !l.refused), bad = lines.filter((l) => l.refused), took = rets.filter((b) => b.receipt_id === r.id), skip = rets.filter((b) => b.receipt_id !== r.id);
+  w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>אישור קבלת סחורה ${r.id}</title><style>@page{size:A4;margin:12mm}body{font-family:Heebo,Arial,sans-serif;max-width:190mm;margin:0 auto;color:#111;font-size:13px}h1{margin:0;font-size:24px}h2{font-size:16px;margin:16px 0 4px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:5px 6px;text-align:right}th{background:#eee}tr{break-inside:avoid}.n{font-weight:700;font-size:15px}.red{border:3px solid #c00;padding:8px;margin-top:16px;break-inside:avoid}.red h2{color:#c00;margin-top:0;font-size:20px}.sig{display:flex;gap:30px;margin-top:30px;break-inside:avoid}.sig div{flex:1}.sig span{display:block;border-bottom:1px solid #111;height:38px;margin-bottom:4px}</style></head><body>
+    <img src="${location.origin}${location.pathname.replace(/[^/]*$/, "")}logo.png?v=3" style="height:56px;float:left"><h1>אישור קבלת סחורה ${r.id}</h1>
+    <div>עינבר שיווק והפצה בע"מ</div><p><b>ספק:</b> ${esc(r.supplier)} · <b>תאריך:</b> ${dmy(ilDay(r.created_at))} · <b>תעודת משלוח:</b> ${esc(r.note_no || "לא נרשמה")}</p>
+    <h2>התקבל</h2>${ok.length ? `<table><thead><tr><th>פריט</th><th>ברקוד</th><th>התקבל, ביחידות</th><th>תוקף</th><th>כשרות</th><th>פסח</th><th>הערות</th></tr></thead><tbody>${ok.map((l) => `<tr><td>${esc(l.item_name)}</td><td>${esc(l.barcode)}</td><td class="n">${n0(l.accepted_units)}</td><td>${l.expiry ? dmy(l.expiry) : "אין"}</td><td>${esc(l.kosher)}</td><td>${esc(l.pesach)}</td><td>${[l.damaged_units > 0 ? `פגום ${n0(l.damaged_units)}, לא התקבל` : "", l.expected_units != null && Number(l.expected_units) !== Number(l.total_units) ? `בתעודה ${n0(l.expected_units)}` : "", esc(l.remark)].filter(Boolean).join(" · ")}</td></tr>`).join("")}</tbody></table>` : "<p>לא התקבלה סחורה</p>"}
+    ${bad.length ? `<div class="red"><h2>לא התקבל, חזר עם הנהג</h2><table><thead><tr><th>פריט</th><th>ברקוד</th><th>יחידות</th><th>תוקף</th><th>הסיבה</th></tr></thead><tbody>${bad.map((l) => `<tr><td>${esc(l.item_name)}</td><td>${esc(l.barcode)}</td><td class="n">${n0(l.total_units)}</td><td>${l.expiry ? dmy(l.expiry) : ""}</td><td>${esc([l.short_text, l.refuse_note].filter(Boolean).join(" · "))}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${took.length ? `<h2>חזרות שהנהג לקח, לזיכוי</h2><table><thead><tr><th>פריט</th><th>יחידות</th><th>הסיבה</th></tr></thead><tbody>${took.map((b) => `<tr><td>${esc(b.item_name)}</td><td class="n">${n0(b.units)}</td><td>${esc(b.reason)}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${skip.length ? `<p><b>חזרות שהנהג לא לקח:</b> ${skip.map((b) => `${esc(b.item_name)} ${n0(b.units)} (${esc(b.skip_reason)})`).join(", ")}</p>` : ""}${r.remarks ? `<p><b>הערות:</b> ${esc(r.remarks)}</p>` : ""}
+    <div class="sig"><div><span></span>חתימת המחסנאי: ${esc(r.received_by_name)}</div><div><span></span>חתימת הנהג: ${esc(r.driver_name)}</div></div><script>onload=()=>print()<\/script></body></html>`);
+  w.document.close();
+}
+
+/* אחסון: אחרי שהנהג השתחרר */
+function storeHtml(lines) {
+  const a = lines.filter((l) => l.accepted_units > 0 && !l.stored_at); if (!a.length) return "";
+  return `<h2>איפה הסחורה עומדת? (${a.length})</h2>${a.map((l) => `<form class="card" data-store="${l.id}"><b>${esc(l.item_name)}</b> · ${n0(l.accepted_units)} יחידות${l.expiry ? ` · תוקף ${dmy(l.expiry)}` : ""}
+    <div class="row"><label>כמה למטה<input name="dn" inputmode="decimal"></label><label>מקום למטה<input name="pd" placeholder="לדוגמה א-3"></label><label>השאר למעלה, מקום<input name="pu" placeholder="לדוגמה ג-7"></label><button class="pri">שמירה</button></div></form>`).join("")}`;
+}
+async function bindStore(lines, again) {
+  const fs = [...view.querySelectorAll("[data-store]")]; if (!fs.length) return;
+  fs.forEach((f) => { f.onsubmit = (e) => { e.preventDefault(); busy(f.querySelector("button"), async () => { const q = numIn(f.dn.value) ?? 0; if (Number.isNaN(q)) throw new Error("צריך לרשום כמות במספרים"); await rpc("goods_store", { p_line: Number(f.dataset.store), p_place_down: f.pd.value, p_units_down: q, p_place_up: f.pu.value }); toast("נשמר"); again(); }); }; });
+  const keys = lines.map((l) => l.item_key).filter(Boolean); if (!keys.length) return;
+  const { data } = await sb.from("shelf_stock").select("item_key,level,place").in("item_key", keys).order("updated_at", { ascending: false });
+  fs.forEach((f) => { const l = lines.find((x) => String(x.id) === f.dataset.store), at = (v) => (data || []).find((s) => s.item_key === l.item_key && s.level === v)?.place || ""; if (l.item_key) { f.pd.value ||= at("למטה"); f.pu.value ||= at("למעלה"); } });
+}
+
+/* התאמה לחשבונית: נקלט רק מה שגם התקבל וגם מופיע בחשבונית */
+function matchHtml(r, lines) {
+  return `<h2>התאמה לחשבונית הספק</h2><div class="card" id="gm"><div class="row"><label>מספר חשבונית<input id="gmi" value="${esc(r.invoice_no)}"></label>${camBtn("gmp", "סריקת החשבונית", true)}<span id="gmph">${photoBox(r.invoice_photos, true)}</span></div>
+    <table><thead><tr><th>פריט</th><th>התקבל</th><th>בחשבונית</th><th>לקלוט</th><th>הפרש</th></tr></thead><tbody>${lines.map((l) => `<tr data-m="${l.id}"><td>${esc(l.item_name)}${l.refused ? ` <span class="warntxt">לא התקבל</span>` : ""}</td><td>${n0(l.accepted_units)}</td><td><input inputmode="decimal" style="width:90px" value="${l.invoice_units != null ? Number(l.invoice_units) : ""}"></td><td class="bk"></td><td class="df"></td></tr>`).join("")}</tbody></table>
+    <label>בחשבונית ולא הגיע בכלל, או הערה אחרת<input id="gmn" value="${esc(r.match_note)}"></label>
+    ${r.matched_at ? `<div class="mut">הותאם על ידי ${esc(r.matched_by_name)}, ${dmy(ilDay(r.matched_at))}</div>` : ""}<div class="row"><button class="pri" id="gms">שמירת ההתאמה</button><button id="gmb">החזרה למחסן לתיקון</button></div></div>`;
+}
+function bindMatch(r, lines, again) {
+  let ph = [...r.invoice_photos]; const rows = [...$("#gm").querySelectorAll("tr[data-m]")];
+  const calc = () => rows.forEach((t) => { const l = lines.find((x) => String(x.id) === t.dataset.m), v = numIn(t.querySelector("input").value), g = Number(l.accepted_units), ok = v != null && !Number.isNaN(v); t.querySelector(".bk").innerHTML = ok ? `<b>${n0(Math.min(v, g))}</b>` : ""; t.querySelector(".df").innerHTML = !ok ? "" : v > g ? `<span class="warntxt">לא לקלוט ${n0(v - g)}, לדרוש זיכוי</span>` : v < g ? `<span class="warntxt">התקבלו ${n0(g - v)} שלא בחשבונית</span>` : "תואם"; });
+  rows.forEach((t) => (t.querySelector("input").oninput = calc)); calc();
+  $("#gmp").onchange = async (e) => { const fl = [...e.target.files]; e.target.value = ""; try { toast("מעלה..."); ph.push(...(await uploadPhotos(r.id, fl))); $("#gmph").innerHTML = photoBox(ph, true); fillPhotos(); } catch (x) { rpcErr(x); } };
+  $("#gmph").onclick = (e) => { const b = e.target.closest("[data-delph]"); if (b) { ph = ph.filter((p) => p !== b.dataset.delph); $("#gmph").innerHTML = photoBox(ph, true); fillPhotos(); } };
+  $("#gms").onclick = (e) => busy(e.target, async () => {
+    const v = rows.map((t) => ({ id: Number(t.dataset.m), invoice_units: numIn(t.querySelector("input").value) })); if (v.some((x) => x.invoice_units == null || Number.isNaN(x.invoice_units))) throw new Error("צריך לרשום כמות בחשבונית לכל פריט. פריט שלא בחשבונית: 0");
+    toast(await rpc("goods_match", { p_receipt: r.id, p_invoice: $("#gmi").value, p_lines: v, p_photos: ph, p_note: $("#gmn").value })); again(); });
+  $("#gmb").onclick = (e) => { const why = prompt("מה לתקן?"); if (why) busy(e.target, async () => { await rpc("goods_reopen", { p_receipt: r.id, p_reason: why }); again(); }); };
+}
+
+async function showReturns() {
+  if (!canReceive()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods-returns")}<form class="card gform" id="bf"><h2>חזרה חדשה לספק</h2><div id="bip"></div>
+    <div class="row"><label class="grow">ספק<input name="sup" list="sups" autocomplete="off" required></label><label>יחידות<input name="units" inputmode="decimal" required></label><label class="grow">סיבה<input name="why" list="bw"></label><button class="pri">הוספה</button></div></form>
+    <datalist id="sups">${supplierNames().map((s) => `<option value="${esc(s)}">`).join("")}</datalist><datalist id="bw"><option value="פג תוקף"><option value="פגום"><option value="חזר מלקוח"></datalist><div id="bl"></div>`;
+  const f = $("#bf"); let it = null; const pick = itemPicker($("#bip"), (i) => { it = i; if (i) f.sup.value = i.sort_name || f.sup.value; });
+  f.onsubmit = (e) => { e.preventDefault(); busy(f.querySelector(".pri"), async () => { const u = numIn(f.units.value); if (!u) throw new Error("כמות לא תקינה"); await rpc("return_add", { p_supplier: f.sup.value, p_key: it?.item_key || "", p_name: pick.input.value, p_units: u, p_reason: f.why.value }); showReturns(); }); };
+  const { data, error } = await sb.from("supplier_returns").select("*").order("supplier").order("id", { ascending: false }).limit(1000);
+  if (!$("#bl")) return; if (error) return ($("#bl").innerHTML = `<div class="empty">הטעינה נכשלה</div>`);
+  const sec = (t, st) => { const a = data.filter((b) => b.status === st); return a.length ? `<h2>${t} (${a.length})</h2><table><thead><tr><th>ספק</th><th>פריט</th><th>יחידות</th><th>סיבה</th><th>נרשם</th><th></th></tr></thead><tbody>${a.map((b) => `<tr data-r="${b.id}"><td>${esc(b.supplier)}</td><td>${esc(b.item_name)}</td><td>${n0(b.units)}</td><td>${esc(b.reason)}${b.skip_reason && st === "ממתין לנהג" ? `<div class="warntxt">הנהג לא לקח: ${esc(b.skip_reason)}</div>` : ""}</td><td>${dmy(ilDay(b.created_at))}</td><td>${st === "ממתין לנהג" ? `<button data-a="del">מחיקה</button>` : `<a href="#goods/${b.receipt_id}">קבלה ${b.receipt_id}</a> ${st === "זוכה" ? `זיכוי ${esc(b.credit_no)}` : isStaff() ? `<button data-a="cr">התקבל זיכוי</button>` : ""}`}</td></tr>`).join("")}</tbody></table>` : ""; };
+  $("#bl").innerHTML = sec("מחכות לנהג", "ממתין לנהג") + sec("הנהג לקח, מחכות לזיכוי", "נלקח") + sec("זוכו", "זוכה") || `<div class="empty">אין חזרות</div>`;
+  $("#bl").onclick = (e) => { const b = e.target.closest("button[data-a]"); if (!b) return; const id = Number(b.closest("tr").dataset.r); if (b.dataset.a === "del") { if (confirmTwice(b)) busy(b, async () => { await rpc("return_delete", { p_return: id }); showReturns(); }); } else { const n = prompt("מספר הזיכוי:"); if (n) busy(b, async () => { await rpc("return_credit", { p_return: id, p_credit: n }); showReturns(); }); } };
+}
+
+async function showRules() {
+  if (!canReceive()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods-rules")}<div class="card">מינימום תוקף הוא מספר הימים שצריכים להישאר ביום שהסחורה מגיעה. פחות מזה מקבל חותמת אדומה ולא נקלט.</div><input id="rq" placeholder="חיפוש ספק" style="margin:10px 0"><div id="rl"></div>`;
+  const { data, error } = await sb.from("supplier_rules").select("*"); if (!$("#rl")) return; if (error) return ($("#rl").innerHTML = `<div class="empty">הטעינה נכשלה</div>`);
+  const all = supplierNames(data), ed = isStaff(); 
+  const draw = () => { const w = $("#rq").value.trim(); $("#rl").innerHTML = `<table><thead><tr><th>ספק</th><th>מינימום ימי תוקף</th><th>הוראות למחסנאי</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>${all.filter((s) => s.includes(w)).map((s) => { const x = data.find((d) => d.supplier === s); return `<tr data-s="${esc(s)}"><td>${esc(s)}</td><td>${ed ? `<input name="d" inputmode="numeric" style="width:80px" value="${x ? x.min_days : ""}">` : x ? x.min_days : "לא הוגדר"}</td><td>${ed ? `<input name="t" value="${esc(x?.rules || "")}">` : esc(x?.rules || "")}</td>${ed ? `<td><button data-a="sv">שמירה</button></td>` : ""}</tr>`; }).join("")}</tbody></table>`; };
+  $("#rq").oninput = draw; draw();
+  $("#rl").onclick = (e) => { const b = e.target.closest("button[data-a]"); if (!b) return; const t = b.closest("tr"); busy(b, async () => { const d = t.querySelector("[name=d]").value.trim(), txt = t.querySelector("[name=t]").value; if (!/^\d+$/.test(d)) throw new Error("צריך לרשום מספר ימים"); await rpc("supplier_rule_save", { p_supplier: t.dataset.s, p_min_days: Number(d), p_rules: txt }); const o = data.find((x) => x.supplier === t.dataset.s); if (o) { o.min_days = Number(d); o.rules = txt; } else data.push({ supplier: t.dataset.s, min_days: Number(d), rules: txt }); toast("נשמר"); }); };
+}
+
+/* ---------- מחסן: מה להוריד ומה עומד איפה ---------- */
+async function showShelf() {
+  if (!canReceive()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<div class="row"><h1 class="grow">מחסן</h1><button id="srf">רענון</button></div><h2>להוריד עכשיו למדפים</h2><div id="sr"><div class="sk"><i></i><i></i></div></div>
+    <h2>איפה זה עומד?</h2><input id="sq" placeholder="פריט או מקום"><div id="ss"></div>
+    <form class="card gform" id="sf"><h2>רישום מלאי שכבר במחסן</h2><div id="sip"></div><div class="row"><label>איפה<select name="lv"><option>למטה</option><option>למעלה</option></select></label><label>מקום<input name="pl" required></label><label>יחידות<input name="un" inputmode="decimal" required></label><label>תוקף<input name="ex" type="date"></label><button class="pri">שמירה</button></div></form>`;
+  $("#srf").onclick = showShelf;
+  let it = null; const pick = itemPicker($("#sip"), (i) => { it = i; }); const f = $("#sf");
+  f.onsubmit = (e) => { e.preventDefault(); busy(f.querySelector(".pri"), async () => { if (!it) throw new Error("צריך לבחור פריט מהרשימה"); const u = numIn(f.un.value); if (!u) throw new Error("כמות לא תקינה"); await rpc("shelf_register", { p_key: it.item_key, p_level: f.lv.value, p_place: f.pl.value, p_expiry: f.ex.value || null, p_units: u }); toast(`נרשם: ${it.name}`); it = null; pick.input.value = ""; f.un.value = ""; f.ex.value = ""; load(); }); };
+  let rf = [], st = [];
+  const load = async () => { try { [rf, st] = await Promise.all([rpc("shelf_refill"), loadAll("shelf_stock", "*", (q) => q.gt("units", 0).order("id"))]); } catch (e) { if ($("#sr")) $("#sr").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`; return; } if ($("#sr")) { drawR(); drawS(); } };
+  const drawR = () => { $("#sr").innerHTML = rf.map((x, n) => { const u = x.ups[0], want = Math.max(Number(x.min_units), Number(x.need_units)) - Number(x.down_units), pq = Number(itemByKey(x.item_key)?.pack_qty) || 1, q = Math.min(Number(u.units), want > 0 ? Math.ceil(want / pq) * pq : pq);
+    return `<form class="card" data-n="${n}"><b>${esc(x.item_name)}</b><div>${Number(x.down_units) ? `למטה נשארו ${n0(x.down_units)}` : `<span class="warntxt">למטה נגמר</span>`}${Number(x.need_units) ? ` · ההזמנות צריכות ${n0(x.need_units)}` : ""}</div>
+      <div class="ord">להביא מ<b>${esc(u.place)}</b>${u.expiry ? `, תוקף ${dmy(u.expiry)}` : ""} <span class="mut">(יש שם ${n0(u.units)})</span></div>
+      <div class="row"><label>כמה הורדת<input name="q" inputmode="decimal" value="${q}"></label><label>לאן<input name="p" value="${esc(x.down_place)}"></label>${x.item_key ? `<label>מינימום למטה<input name="m" inputmode="decimal" value="${Number(x.min_units) || ""}"></label>` : ""}<button class="pri">הורדתי</button></div></form>`; }).join("") || `<div class="empty">אין מה להוריד כרגע</div>`; };
+  $("#sr").onchange = (e) => { if (e.target.name !== "m") return; const x = rf[e.target.form.dataset.n], m = numIn(e.target.value) ?? 0; if (Number.isNaN(m)) return toast("צריך לרשום מספר"); rpc("shelf_min_save", { p_key: x.item_key, p_min: m }).then(() => toast("המינימום נשמר"), rpcErr); };
+  $("#sr").onsubmit = (e) => { e.preventDefault(); const t = e.target, x = rf[t.dataset.n]; busy(t.querySelector("button"), async () => { const q = numIn(t.q.value); if (!q) throw new Error("כמות לא תקינה"); await rpc("shelf_move", { p_stock: x.ups[0].id, p_units: q, p_place: t.p.value }); toast("נרשם"); load(); }); };
+  const drawS = () => { const w = $("#sq").value.trim().split(/\s+/).filter(Boolean), a = w.length ? st.filter((s) => w.every((k) => s.item_name.includes(k) || s.place.includes(k) || (itemByKey(s.item_key)?.barcode || "").includes(k))).slice(0, 100) : []; $("#ss").innerHTML = a.length ? `<table><thead><tr><th>פריט</th><th>איפה</th><th>מקום</th><th>תוקף</th><th>יחידות</th><th></th></tr></thead><tbody>${a.map((s) => `<tr data-id="${s.id}"><td>${esc(s.item_name)}</td><td>${s.level}</td><td>${esc(s.place)}</td><td>${s.expiry ? dmy(s.expiry) : ""}</td><td><input inputmode="decimal" style="width:90px" value="${Number(s.units)}"></td><td><button>תיקון ספירה</button></td></tr>`).join("")}</tbody></table>` : w.length ? `<div class="empty">לא נמצא</div>` : ""; };
+  $("#sq").oninput = drawS;
+  $("#ss").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const t = b.closest("tr"); busy(b, async () => { const u = numIn(t.querySelector("input").value); if (u == null || Number.isNaN(u)) throw new Error("כמות לא תקינה"); await rpc("shelf_count", { p_stock: Number(t.dataset.id), p_units: u }); toast("הספירה נשמרה"); load(); }); };
+  load();
 }
 
 /* ---------- invoice approval + transfer to Hashavshevet ---------- */
