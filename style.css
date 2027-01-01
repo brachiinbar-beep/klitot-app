@@ -740,3 +740,18 @@ body.dark .pline{background:#1c2945;border-color:#2d3d60}body.dark .pline.full{b
 #scan.got .scv{height:18vh}#scan.got .scv i{display:none}#scan .scm{font-weight:700;min-height:1.4em}#scan .scit{display:grid;gap:10px}#scan .scit input{font-size:22px}.pline.hit{outline:3px solid var(--acc,#e8651a)}
 .gtabs button.on{border-color:var(--acc);color:var(--acc);font-weight:700}.ires.long{max-height:50vh;overflow:auto}.lv1 td{font-size:.95em}.lv2 td{font-size:.9em;opacity:.85}
 label.wide{flex:1 1 100%}@media(max-width:640px){.cgrid.k2{grid-template-columns:1fr 1fr!important}#pr td,#pr th{padding-inline:6px;font-size:14px}#bf label.grow{flex:1 1 100%}}
+
+/* הנחות סוכן והנחה מיוחדת */
+input.disc.over{border-color:var(--bad);color:var(--bad)}
+.dealr td{border-top:0;padding-top:0;text-align:start}
+.dealf{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:6px}
+.dealf label{font-size:13px}
+.dealf [data-doff]{max-width:130px}
+.dealf .grow{flex:1 1 180px}
+.dline{margin-bottom:8px;gap:8px;flex-wrap:nowrap}
+.dline select{flex:1;min-width:0}
+.dline input{width:90px}
+#dall{max-width:120px}
+.dealr .row .grow{min-width:210px}
+@media(max-width:700px){table.lines .dealr td:first-child{font-weight:400}table.lines .dealr .link{font-weight:400}}
+.rdg{border:2px solid #2563eb}#dgs button{min-height:44px}#allin{min-height:48px;font-weight:700}[hidden].ck{display:none!important}

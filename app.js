@@ -38,6 +38,21 @@ async function loadRecent() {
 // אחוז הנחה: גם פסיק עשרוני (7,5), בין 0 ל-100
 const pct = (v) => Math.min(100, Math.max(0, Number(String(v).replace(",", ".").replace(/[^\d.]/g, "")) || 0));
 const canDiscount = () => me && me.role !== "customer";
+// כמה הנחה הסוכן יכול לתת לבד: לפי חברה (קוד מיון), ואם לא נקבע לחברה, לפי האחוז הכללי. null = לא נטען, והשרת בודק
+let discMax = null;
+async function loadDiscMax() {
+  if (me.role !== "agent") return;
+  const { data, error } = await sb.from("agent_discounts").select("sort_code,max_pct").eq("user_id", me.id);
+  discMax = error ? null : new Map(data.map((r) => [Number(r.sort_code), Number(r.max_pct)]));
+}
+const maxDisc = (it) => (me.role !== "agent" || !discMax ? 100 : (it?.sort_code && discMax.get(Number(it.sort_code))) ?? discMax.get(0) ?? 0);
+const overDisc = (it, v) => Number(v || 0) > maxDisc(it);
+const discHint = (it) => (me.role === "agent" && discMax ? `<div class="mut">עד ${maxDisc(it)}%</div>` : "");
+// הנחה מיוחדת: כמה אגורות ליחידה, אחרי אחוז ההנחה, ולמה. נכנסת למחיר רק אחרי אישור מנהל
+const agorot = (v) => Math.round(Math.max(0, Number(String(v).replace(",", ".").replace(/[^\d.]/g, "")) || 0)) / 100;
+const agTxt = (off) => `${+(Number(off) * 100).toFixed(2)} אג' ליחידה`;
+const dealFinal = (price, pc, off) => Math.round((Number(price) * (1 - Number(pc || 0) / 100) - Number(off || 0)) * 100) / 100;
+const dealFields = (off, note) => `<div class="dealf"><label>להוריד עוד, באגורות ליחידה<input data-doff inputmode="decimal" value="${off ? +(off * 100).toFixed(2) : ""}" placeholder="5"></label><label class="grow">למה<input data-dnote value="${esc(note || "")}" maxlength="300" placeholder="לקח 10 ארגזים"></label></div>`;
 // לקוח עם כמה סניפים (חשבונות) בוחר סניף; לקוח עם חשבון אחד לא רואה בחירה
 const hasBranches = () => me.role === "customer" && customers.length > 1;
 const picksCustomer = () => me.role !== "customer" || hasBranches();
@@ -101,7 +116,7 @@ async function boot() {
   $("#who").textContent = `${me.full_name} · ${ROLE_HE[me.role] || ""}`;
   await loadData();
   hasDocs = !!(await sb.from("customer_balances").select("account").limit(1)).data?.length;
-  await Promise.all([loadCustPrices(), loadPromos().catch(() => {})]); // אחרי שרשימת הסניפים ידועה
+  await Promise.all([loadCustPrices(), loadPromos().catch(() => {}), loadDiscMax()]); // אחרי שרשימת הסניפים ידועה
   buildNav();
   if (!NEED_PW && !/^#(order|pick|doc|goods|routes)\//.test(location.hash)) history.replaceState(null, "", location.pathname + "#home"); // כניסה תמיד לראשי
   addEventListener("hashchange", route);
@@ -165,6 +180,7 @@ async function loadData() {
   setTimeout(loadRecent, 0);
   try { imgSet = new Set(await (await fetch("img/list.json")).json()); } catch {}
   items = await loadAll("items", "item_key,name,barcode,sort_code,sort_name,pack_qty,price,image_url,category", (q) => q.eq("active", true).order("sort_name").order("name"));
+  try { links = new Map((await loadAll("item_links", "supplier,code,item_key", (q) => q.eq("supplier", "").order("code"))).map((l) => [l.code, l.item_key])); } catch { links = new Map(); }
   customers = await loadAll("customers", "account,name,agent_no,address,city,phone,region", (q) => q.eq("active", true).order("name"));
 }
 
@@ -507,36 +523,43 @@ async function showReceipts() {
   load();
 }
 /* ---------- זיכויים ללקוחות: לא יוצא זיכוי בלי אישור מנהל ---------- */
-const CR_ST = { "ממתין לאישור": "wait", "מאושר": "ok", "יצא": "done", "נדחה": "bad" }, CR_WHY = ["סחורה פגומה", "פג תוקף", "חסר במשלוח", "טעות במחיר", "הלקוח החזיר", "ביטול חשבונית", "אחר"];
+const CR_ST = { "ממתין לאישור": "wait", "מאושר": "ok", "יצא": "done", "נדחה": "bad" }, CR_GOOD = "החזיר סחורה טובה", CR_WHY = [CR_GOOD, "פג תוקף", "סחורה פגומה", "חסר במשלוח", "טעות במחיר", "ביטול חשבונית", "אחר"];
+const CR_RET = ["סחורה פגומה", "פג תוקף"]; // רק בהן האחוז של הספק חל. אותו כלל ב-credit_is_return
+const crDest = (w) => (w === CR_GOOD ? "חזר למלאי" : CR_RET.includes(w) ? "להשמדה" : w === "הלקוח החזיר" ? "לא סומן" : "בלי סחורה"); // לאן הלכה הסחורה
+const crAmt = (l) => l.amount ?? l.units * l.price, crLine = (l) => `${n0(l.units)} יח' × ₪${money(l.price)} = ₪${money(l.units * l.price)}${(l.pct ?? 100) < 100 ? `, זיכוי ${Number(l.pct)}% = <b>₪${money(crAmt(l))}</b>` : ""}`;
 const crCust = (a) => customers.find((c) => c.account === a);
 const crTabs = (on) => isStaff() ? `<div class="row gtabs">${[["#credits", "בקשות ואישורים"], ["#credits-report", "דוח זיכויים"]].map(([h, t]) => `<a class="${h === on ? "on" : ""}" href="${h}">${t}</a>`).join("")}</div>` : "";
 async function refreshCredits() { const { count, error } = await sb.from("credit_requests").select("id", { count: "exact", head: true }).eq("status", "ממתין לאישור"), b = $("#crN"); if (b && !error) { b.hidden = !count; b.textContent = count || ""; } }
 async function showCredits() {
   if (!(isStaff() || me.role === "agent")) return showHome();
   view.onclick = null; view.onchange = null; view.oninput = null;
-  view.innerHTML = `<div class="row"><h1 class="grow">זיכויים ללקוחות</h1><button class="pri" id="cnew">+ בקשת זיכוי</button></div>${crTabs("#credits")}<div id="cform"></div><div id="cl"><div class="sk"><i></i><i></i></div></div>`;
+  view.innerHTML = `<div class="row"><h1 class="grow">זיכויים ללקוחות</h1>${me.role === "admin" ? `<a class="btn" href="#goods-rules">אחוז זיכוי לפי ספק</a>` : ""}<button class="pri" id="cnew">+ בקשת זיכוי</button></div>${crTabs("#credits")}<div id="cform"></div><div id="cl"><div class="sk"><i></i><i></i></div></div>`;
   let all = []; const load = async () => { const { data, error } = await sb.from("credit_requests").select("*").order("id", { ascending: false }).limit(400); if (!$("#cl")) return; if (error) { $("#cl").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(error.message)}</div>`; return; } all = data; draw(); if (isStaff()) refreshCredits(); };
   const month = Date.now() - 30 * 864e5;
   const card = (c) => { const more = all.filter((x) => x.account === c.account && x.id !== c.id && x.status !== "נדחה" && new Date(x.created_at) > month), dup = c.invoice_no && all.some((x) => x.id !== c.id && x.account === c.account && x.invoice_no === c.invoice_no && x.status !== "נדחה");
     return `<div class="card" data-c="${c.id}"><div class="row"><b class="grow">${esc(crCust(c.account)?.name || c.account)} · ₪${money(c.net)} לפני מע"מ</b><span class="st ${CR_ST[c.status]}">${c.status === "יצא" ? `יצא, זיכוי ${esc(c.credit_no)}` : c.status}</span></div>
-      <div>${esc(c.reason)}${c.invoice_no ? ` · חשבונית ${esc(c.invoice_no)}` : ` · <span class="warntxt">בלי מספר חשבונית</span>`}${c.note ? ` · ${esc(c.note)}` : ""}</div>
-      ${c.lines.map((l) => `<div class="mut">${esc(l.item_name)}: ${n0(l.units)} יח' × ₪${money(l.price)} = ₪${money(l.units * l.price)}</div>`).join("")}
+      <div>${esc(c.reason)}${crDest(c.reason) === "בלי סחורה" ? "" : ` · <b>${crDest(c.reason)}</b>`}${c.full_credit ? " · זיכוי מלא באישור מנהל" : ""}${c.invoice_no ? ` · חשבונית ${esc(c.invoice_no)}` : ` · <span class="warntxt">בלי מספר חשבונית</span>`}${c.note ? ` · ${esc(c.note)}` : ""}</div>
+      ${c.lines.map((l) => `<div class="mut">${esc(l.item_name)}: ${crLine(l)}${l.exp ? `, תוקף ${dmy(l.exp)}` : c.reason === CR_GOOD ? ", בלי תאריך תוקף" : ""}</div>${c.status === "ממתין לאישור" && l.co_pct < 100 && l.pct === 100 ? `<div class="warntxt">על סחורה פגומה או פגת תוקף של הספק הזה מזכים ${Number(l.co_pct)}%. כאן 100%, כי הסיבה היא "${esc(c.reason)}"</div>` : ""}${c.status === "ממתין לאישור" && l.pct && !l.item_key && CR_RET.includes(c.reason) ? `<div class="warntxt">הפריט לא נבחר מהקטלוג, ולכן חושב 100%</div>` : ""}`).join("")}
       <div class="mut">ביקש ${esc(c.created_by_name)}, ${dmy(ilDay(c.created_at))}${c.decided_by_name ? ` · ${c.status === "נדחה" ? "דחה" : "אישר"} ${esc(c.decided_by_name)}` : ""}</div>
       ${c.reject_reason ? `<div class="warntxt">נדחה: ${esc(c.reject_reason)}</div>` : ""}
-      ${isStaff() && c.status === "ממתין לאישור" ? `${dup ? `<div class="warntxt">יש כבר זיכוי על אותה חשבונית</div>` : ""}${more.length ? `<div class="warntxt">ללקוח הזה עוד ${more.length === 1 ? "זיכוי אחד" : n0(more.length) + " זיכויים"} ב-30 הימים האחרונים, ₪${money(more.reduce((s, x) => s + Number(x.net), 0))}</div>` : ""}<div class="row"><button class="pri" data-act="approve">אישור הזיכוי</button><button data-act="reject">דחייה</button></div>` : ""}
-      ${isStaff() && c.status === "מאושר" ? `<div class="row"><button class="pri" data-act="issued">הזיכוי יצא בחשבשבת</button></div>` : ""}</div>`; };
+      ${isStaff() && c.status === "ממתין לאישור" ? `${dup ? `<div class="warntxt">יש כבר זיכוי על אותה חשבונית</div>` : ""}${more.length ? `<div class="warntxt">ללקוח הזה עוד ${more.length === 1 ? "זיכוי אחד" : n0(more.length) + " זיכויים"} ב-30 הימים האחרונים, ₪${money(more.reduce((s, x) => s + Number(x.net), 0))}</div>` : ""}<div class="row"><button class="pri" data-act="approve">אישור הזיכוי</button>${c.lines.some((l) => (l.pct ?? 100) < 100) ? `<button data-act="approve_full">אישור בזיכוי מלא, ₪${money(c.lines.reduce((s, l) => s + Math.round(l.units * l.price * 100) / 100, 0))}</button>` : ""}<button data-act="reject">דחייה</button></div>` : ""}
+      ${isStaff() && c.status === "מאושר" ? `${crDest(c.reason) === "בלי סחורה" ? "" : `<div class="card">בחשבשבת: ${crDest(c.reason) === "להשמדה" ? "הסחורה הולכת להשמדה, לא להחזיר אותה למלאי" : "הסחורה חוזרת למלאי"}</div>`}<div class="row"><button class="pri" data-act="issued">הזיכוי יצא בחשבשבת</button></div>` : ""}</div>`; };
   const draw = () => { $("#cl").innerHTML = [["ממתין לאישור", "מחכים לאישור מנהל"], ["מאושר", "אושרו, צריך להוציא בחשבשבת"], ["יצא", "יצאו"], ["נדחה", "נדחו"]].map(([t, h]) => { const a = all.filter((c) => c.status === t); return a.length ? `<h2>${h} (${a.length})</h2>${a.slice(0, t === "יצא" || t === "נדחה" ? 30 : 400).map(card).join("")}` : ""; }).join("") || `<div class="empty">אין זיכויים</div>`; };
-  $("#cl").onclick = (e) => { const b = e.target.closest("[data-act]"); if (!b) return; const a = b.dataset.act; let t = ""; if (a !== "approve") { t = prompt(a === "reject" ? "למה הזיכוי נדחה?" : "מספר הזיכוי בחשבשבת:"); if (!t?.trim()) return; } busy(b, async () => { await rpc("credit_step", { p_id: Number(b.closest("[data-c]").dataset.c), p_act: a, p_text: t }); toast(a === "approve" ? "הזיכוי אושר" : a === "reject" ? "הזיכוי נדחה" : "נרשם"); load(); }); };
+  $("#cl").onclick = (e) => { const b = e.target.closest("[data-act]"); if (!b) return; const a = b.dataset.act; let t = ""; if (!a.startsWith("approve")) { t = prompt(a === "reject" ? "למה הזיכוי נדחה?" : "מספר הזיכוי בחשבשבת:"); if (!t?.trim()) return; } busy(b, async () => { await rpc("credit_step", { p_id: Number(b.closest("[data-c]").dataset.c), p_act: a, p_text: t }); toast(a.startsWith("approve") ? "הזיכוי אושר" : a === "reject" ? "הזיכוי נדחה" : "נרשם"); load(); }); };
   $("#cnew").onclick = () => creditForm(load); load();
 }
 function creditForm(after) {
-  const box = $("#cform"); if (box.innerHTML) { box.innerHTML = ""; return; } let ls = [], it = null, prices = {};
-  box.innerHTML = `<form class="card gform" id="cf"><h2>בקשת זיכוי</h2><div class="grid2"><label>לקוח<select id="cc" required><option value="">בחרו לקוח…</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label><label>מספר חשבונית<input id="ci"></label><label>סיבה<select id="cw" required><option value="">בחרו סיבה…</option>${CR_WHY.map((w) => `<option>${w}</option>`).join("")}</select></label><label>פירוט<input id="cn"></label></div><div id="cls"></div><div id="cip"></div><div class="grid2"><label>יחידות<input id="cu" inputmode="decimal"></label><label>מחיר ליחידה לפני מע"מ<input id="cp" inputmode="decimal"></label></div><button type="button" id="cadd">הוספת פריט</button><div class="row" style="margin-top:10px"><button class="pri" id="csend">שליחה לאישור מנהל</button></div></form>`;
+  const box = $("#cform"); if (box.querySelector("#cf")) { box.innerHTML = ""; return; } let ls = [], it = null, prices = {}, pcts = {};
+  box.innerHTML = `<form class="card gform" id="cf"><h2>בקשת זיכוי</h2><div class="grid2"><label>לקוח<select id="cc" required><option value="">בחרו לקוח…</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label><label>מספר חשבונית<input id="ci"></label><label>סיבה<select id="cw" required><option value="">בחרו סיבה…</option>${CR_WHY.map((w) => `<option>${w}</option>`).join("")}</select></label><label>פירוט<input id="cn"></label></div><div id="cls"></div><div id="cip"></div><div class="grid2"><label>יחידות<input id="cu" inputmode="decimal"></label><label>מחיר ליחידה לפני מע"מ<input id="cp" inputmode="decimal"></label></div><div id="cex" hidden><label class="grow">תוקף על המוצר<input id="ce" type="date"></label><label><input id="cne" type="checkbox" style="width:auto"> אין תוקף על המוצר</label></div><button type="button" id="cadd">הוספת פריט</button><div class="row" style="margin-top:10px"><button class="pri" id="csend">שליחה לאישור מנהל</button></div></form>`;
   const pick = itemPicker($("#cip"), (i) => { it = i; if (i) $("#cp").value = prices[i.item_key] ?? (Number(i.price) || ""); });
   $("#cc").onchange = async () => { prices = {}; const a = $("#cc").value; if (!a) return; try { const d = await loadAll("customer_prices", "item_key,price", (q) => q.eq("customer_account", a).order("item_key")); if ($("#cc")?.value === a) { prices = Object.fromEntries(d.map((x) => [x.item_key, Number(x.price)])); if (it) $("#cp").value = prices[it.item_key] ?? $("#cp").value; } } catch { toast("המחירון של הלקוח לא נטען, לבדוק את המחיר"); } };
-  const draw = () => { $("#cls").innerHTML = ls.map((l, n) => `<div class="row poli"><span class="grow">${esc(l.item_name)}<div class="mut">${n0(l.units)} יח' × ₪${money(l.price)}</div></span><b>₪${money(l.units * l.price)}</b><button type="button" data-rm="${n}">הסרה</button></div>`).join("") + (ls.length ? `<b>סה"כ ₪${money(ls.reduce((s, l) => s + l.units * l.price, 0))} לפני מע"מ</b>` : ""); };
+  // האחוז שנקבע לספק, להצגה. החישוב הקובע נעשה בשרת
+  rpc("return_pcts").then((d) => { pcts = d || {}; if ($("#cls")) draw(); }).catch(() => toast("אחוזי הזיכוי לא נטענו. הסכום הסופי יחושב בשליחה"));
+  const calc = (l) => { const pct = CR_RET.includes($("#cw").value) && l.item_key ? Number(pcts[l.item_key] ?? 100) : 100; return { ...l, pct, amount: Math.round(l.units * l.price * pct + 1e-6) / 100 }; };
+  const draw = () => { $("#cls").innerHTML = ls.map(calc).map((l, n) => `<div class="row poli"><span class="grow">${esc(l.item_name)}<div class="mut">${crLine(l)}${l.exp ? `, תוקף ${dmy(l.exp)}` : ""}</div></span><b>₪${money(l.amount)}</b><button type="button" data-rm="${n}">הסרה</button></div>`).join("") + (ls.length ? `<b>סה"כ לזיכוי ₪${money(ls.map(calc).reduce((s, l) => s + l.amount, 0))} לפני מע"מ</b>` : ""); };
   $("#cls").onclick = (e) => { const b = e.target.closest("[data-rm]"); if (b) { ls.splice(b.dataset.rm, 1); draw(); } };
-  const add = () => { const u = numIn($("#cu").value), p = numIn($("#cp").value); if (!pick.input.value.trim()) throw new Error("צריך לבחור פריט"); if (!(u > 0) || !(p > 0)) throw new Error("צריך לרשום כמות ומחיר"); ls.push({ item_key: it?.item_key || "", item_name: pick.input.value.trim(), units: u, price: p }); it = null; pick.input.value = $("#cu").value = $("#cp").value = ""; draw(); };
+  const add = () => { const u = numIn($("#cu").value), p = numIn($("#cp").value); if (!pick.input.value.trim()) throw new Error("צריך לבחור פריט"); if (!(u > 0) || !(p > 0)) throw new Error("צריך לרשום כמות ומחיר"); const good = $("#cw").value === CR_GOOD, exp = good ? $("#ce").value : ""; if (good && !exp && !$("#cne").checked) throw new Error("בסחורה טובה צריך לרשום תוקף, או לסמן שאין"); if (exp && exp < ilDay(new Date())) throw new Error("התוקף עבר. הסיבה צריכה להיות פג תוקף"); ls.push({ item_key: it?.item_key || "", exp, no_exp: good && !exp, item_name: pick.input.value.trim(), units: u, price: p }); it = null; pick.input.value = $("#cu").value = $("#cp").value = $("#ce").value = ""; $("#cne").checked = false; draw(); };
+  $("#cw").onchange = () => { const good = $("#cw").value === CR_GOOD; $("#cex").hidden = !good; if (good && ls.some((l) => !l.exp && !l.no_exp)) { ls = []; toast("בסחורה טובה צריך תוקף לכל פריט. נא להוסיף את הפריטים שוב"); } draw(); };
   $("#cadd").onclick = () => { try { add(); } catch (e) { rpcErr(e); } };
   $("#cf").onsubmit = (e) => { e.preventDefault(); busy($("#csend"), async () => { if (pick.input.value.trim()) add(); await rpc("credit_ask", { p: { account: $("#cc").value, invoice_no: $("#ci").value, reason: $("#cw").value, note: $("#cn").value, lines: ls } }); toast("הבקשה נשלחה לאישור מנהל"); box.innerHTML = ""; after(); }); };
 }
@@ -558,8 +581,8 @@ async function showCreditReport() { // דוח יומי וחודשי
     const cnt = (s) => rq.filter((c) => c.status === s);
     $("#crep").innerHTML = `<h2>${title}</h2><div class="crk">${[["סך הזיכויים", `₪${money(sum(live))}`], ["מחכים לאישור", cnt("ממתין לאישור").length], ["אושרו ולא יצאו", cnt("מאושר").length], ["יצאו", cnt("יצא").length], ["נדחו", cnt("נדחה").length]].map(([t, v]) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div></div>`).join("")}</div>
       ${hs.length ? `<div class="card"><h2 class="warntxt">יצאו בחשבשבת בלי אישור באפליקציה (${hs.length})</h2>${hs.map((x) => `<div>${esc(name(x))} · זיכוי ${esc(x.doc_no)} · ${dmy(x.doc_date)} · ₪${money(x.net ?? x.total)}${x.net == null ? ' כולל מע"מ' : ""}</div>`).join("")}</div>` : ""}
-      ${tbl("לפי סוכן", ag)}${tbl("לפי לקוח", name)}${tbl("לפי סיבה", (c) => c.reason)}${rq.length ? `<h2>הפירוט</h2><table><thead><tr><th>תאריך</th><th>לקוח</th><th>חשבונית</th><th>סיבה</th><th>פריטים</th><th class="num">סכום</th><th>מצב</th></tr></thead><tbody>${rq.map((c) => `<tr><td>${dmy(ilDay(c.created_at))}</td><td>${esc(name(c))}</td><td>${esc(c.invoice_no)}</td><td>${esc(c.reason)}</td><td>${c.lines.map((l) => esc(l.item_name) + " × " + n0(l.units)).join("<br>")}</td><td class="n">₪${money(c.net)}</td><td>${c.status}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">אין זיכויים ${m ? "בחודש הזה" : "ביום הזה"}</div>`}`;
-    txt = [`דוח זיכויים ${title}`, `סה"כ ₪${money(sum(live))} לפני מע"מ, ${live.length} זיכויים`, `מחכים לאישור: ${cnt("ממתין לאישור").length}, אושרו ולא יצאו: ${cnt("מאושר").length}, יצאו: ${cnt("יצא").length}, נדחו: ${cnt("נדחה").length}`, ...(hs.length ? [`יצאו בלי אישור: ${hs.length}`] : []), ...(m ? by(name).slice(0, 15).map(([k, x]) => `- ${k}: ₪${money(sum(x))}`) : rq.map((c) => `- ${name(c)}: ₪${money(c.net)}, ${c.reason}, ${c.status}`))].join("\n");
+      ${tbl("לאן הלכה הסחורה", (c) => crDest(c.reason))}${tbl("לפי סוכן", ag)}${tbl("לפי לקוח", name)}${tbl("לפי סיבה", (c) => c.reason)}${rq.length ? `<h2>הפירוט</h2><table><thead><tr><th>תאריך</th><th>לקוח</th><th>חשבונית</th><th>סיבה</th><th>פריטים</th><th class="num">סכום</th><th>מצב</th></tr></thead><tbody>${rq.map((c) => `<tr><td>${dmy(ilDay(c.created_at))}</td><td>${esc(name(c))}</td><td>${esc(c.invoice_no)}</td><td>${esc(c.reason)}</td><td>${c.lines.map((l) => esc(l.item_name) + " × " + n0(l.units) + ((l.pct ?? 100) < 100 ? ` (${Number(l.pct)}%)` : "")).join("<br>")}</td><td class="n">₪${money(c.net)}</td><td>${c.status}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">אין זיכויים ${m ? "בחודש הזה" : "ביום הזה"}</div>`}`;
+    txt = [`דוח זיכויים ${title}`, `סה"כ ₪${money(sum(live))} לפני מע"מ, ${live.length} זיכויים`, `מחכים לאישור: ${cnt("ממתין לאישור").length}, אושרו ולא יצאו: ${cnt("מאושר").length}, יצאו: ${cnt("יצא").length}, נדחו: ${cnt("נדחה").length}`, ...by((c) => crDest(c.reason)).map(([k, x]) => `${k}: ₪${money(sum(x))}`), ...(hs.length ? [`יצאו בלי אישור: ${hs.length}`] : []), ...(m ? by(name).slice(0, 15).map(([k, x]) => `- ${k}: ₪${money(sum(x))}`) : rq.map((c) => `- ${name(c)}: ₪${money(c.net)}, ${c.reason}, ${c.status}`))].join("\n");
   };
   view.onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; mode = b.dataset.m; view.querySelectorAll("[data-m]").forEach((x) => x.classList.toggle("on", x === b)); load(); };
   $("#cd").onchange = load; $("#cwa").onclick = () => txt && window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank", "noopener"); $("#cpr").onclick = () => window.print(); load();
@@ -926,31 +949,37 @@ function showCart() {
       <button class="pri" id="send">שליחה לאישור</button>
       <a href="#catalog">חזרה לקטלוג להוספת פריטים</a>
     </aside>
-    <div class="cartmain">${tipsHtml(tg)}<table><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th>${canDiscount() ? '<th class="num">הנחה %</th>' : ""}<th class="num">סכום</th><th></th></tr></thead><tbody>
+    <div class="cartmain">${tipsHtml(tg)}<table class="lines"><thead><tr><th>פריט</th><th class="num">אריזות</th><th class="num">סה"כ יח'</th><th class="num">מחיר</th>${canDiscount() ? '<th class="num">הנחה %</th>' : ""}<th class="num">סכום</th><th></th></tr></thead><tbody>
       ${entries.map(([k, l]) => { const it = itemByKey(k); const u = lineUnits(it, l); return `<tr>
         <td>${esc(it.name)}<div class="mut">${esc(it.sort_name)} · ${esc(k)}</div></td>
-        <td class="num">${l.packs || ""}</td><td class="num">${u}</td>
-        <td class="num">${money(priceOf(it))}</td>${canDiscount() ? `<td class="num"><input class="disc" data-disc="${esc(k)}" inputmode="decimal" value="${l.disc || ""}" placeholder="0"></td>` : ""}<td class="num" data-net="${esc(k)}">${money(lineNet(it, l))}</td>
-        <td><button class="link" data-del="${esc(k)}">הסרה</button></td></tr>`; }).join("")}
+        <td class="num" data-h="אריזות">${l.packs || ""}</td><td class="num" data-h="סה&quot;כ יח'">${u}</td>
+        <td class="num" data-h="מחיר">${money(priceOf(it))}</td>${canDiscount() ? `<td class="num" data-h="הנחה %"><input class="disc" data-disc="${esc(k)}" inputmode="decimal" value="${l.disc || ""}" placeholder="0">${discHint(it)}</td>` : ""}<td class="num" data-h="סכום" data-net="${esc(k)}">${money(lineNet(it, l))}</td>
+        <td><button class="link" data-del="${esc(k)}">הסרה</button></td></tr>${canDiscount() ? `<tr class="dealr" data-deal="${esc(k)}"><td colspan="7">${l.deal ? `${dealFields(l.deal.off, l.deal.note)}<div class="mut" data-dsum>${dealSum(it, l)}</div><button class="link" data-dx>ביטול ההנחה המיוחדת</button>` : `<button class="link" data-dopen>+ הנחה מיוחדת (באישור מנהל)</button>`}</td></tr>` : ""}`; }).join("")}
       <tr><th colspan="${canDiscount() ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num" data-sum>₪${money(sum)}</th><th></th></tr></tbody></table>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="bad" id="clr">ריקון הסל</button></div></div></div>`
     : `<div class="empty">הסל ריק. <a href="#catalog">לקטלוג</a></div>`}`;
   $("#kscan").onclick = () => scanOrder(() => { if (location.hash === "#cart") redrawCart(); });
-  view.onclick = (e) => { const d = e.target.closest("[data-del]"); if (d) { delete cart[d.dataset.del]; saveCart(); redrawCart(); return; }
+  view.onclick = (e) => { const dr = e.target.closest("[data-deal]"), dk = dr?.dataset.deal;
+    if (dk && cart[dk] && e.target.closest("[data-dopen]")) { cart[dk].deal = { off: 0, note: "" }; saveCart(); redrawCart(); view.querySelector(`[data-deal="${CSS.escape(dk)}"] [data-doff]`)?.focus(); return; }
+    if (dk && cart[dk] && e.target.closest("[data-dx]")) { delete cart[dk].deal; saveCart(); redrawCart(); return; }
+    const d = e.target.closest("[data-del]"); if (d) { delete cart[d.dataset.del]; saveCart(); redrawCart(); return; }
     const t = e.target.closest("[data-tip]"), k = t?.dataset.tip; if (!k) return;
     if (e.target.closest("[data-ta]")) { const it = itemByKey(k); setLine(k, it.pack_qty ? { packs: 1, units: 0 } : { packs: 0, units: 1 }); toast("נוסף לסל"); redrawCart(); }
     else if (e.target.closest("[data-tn]")) { tipNo.add(priceCust + "|" + k); redrawCart(); } };
   if (!entries.length) return;
   // ההנחה נשמרת תוך כדי הקלדה, בלי לבנות את המסך מחדש (אחרת הלחיצה על "שליחה" הולכת לאיבוד)
   view.oninput = (e) => {
+    const dr = e.target.closest("[data-deal]"), dl = cart[dr?.dataset.deal];
+    if (dl?.deal) { dl.deal = { off: agorot(dr.querySelector("[data-doff]").value), note: dr.querySelector("[data-dnote]").value }; saveCart(); dr.querySelector("[data-dsum]").textContent = dealSum(itemByKey(dr.dataset.deal), dl); return; }
     const d = e.target.closest("input[data-disc]"); if (!d) return; const k = d.dataset.disc; if (!cart[k]) return;
-    cart[k].disc = pct(d.value); saveCart();
+    cart[k].disc = pct(d.value); saveCart(); d.classList.toggle("over", overDisc(itemByKey(k), cart[k].disc));
+    const ds = view.querySelector(`[data-deal="${CSS.escape(k)}"] [data-dsum]`); if (ds) ds.textContent = dealSum(itemByKey(k), cart[k]);
     d.closest("tr").querySelector("[data-net]").textContent = money(lineNet(itemByKey(k), cart[k]));
     view.querySelectorAll("[data-sum]").forEach((x) => (x.textContent = `₪${money(cartTotals().sum)}`));
   };
   view.onchange = async (e) => {
     const d = e.target.closest("input[data-disc]");
-    if (d) { d.value = cart[d.dataset.disc]?.disc || ""; return; }
+    if (d) { const it = itemByKey(d.dataset.disc), l = cart[d.dataset.disc]; if (l && overDisc(it, l.disc)) toast(`אפשר לתת עד ${maxDisc(it)}% על ${it.sort_name || "הפריט"}. ליותר מזה מבקשים הנחה מיוחדת`); d.value = l?.disc || ""; return; }
     if (e.target.id === "cust") {
       priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {}
       $("#send").disabled = true; // לא שולחים לפני שהמחירון החדש נטען
@@ -963,9 +992,19 @@ function showCart() {
   // פעם אחת לפני השליחה: מזכירים לסוכן מה עוד אפשר להציע. לא חוסם
   $("#send").onclick = () => { const b = $("#send"); if (!tn || b.dataset.sure) return sendOrder(); b.dataset.sure = "1"; b.textContent = "לשלוח בלי להוסיף"; $("#tips").classList.add("hot"); $("#tips").scrollIntoView({ behavior: "smooth", block: "start" }); toast(`רגע לפני: עוד ${tn} הצעות ללקוח`); };
 }
+const dealSum = (it, l) => { const f = dealFinal(priceOf(it), l.disc, l.deal?.off); return !l.deal?.off ? "הסכום למעלה לא משתנה עד שהמנהל מאשר" : f <= 0 ? "ההנחה גבוהה מהמחיר" : `אם המנהל יאשר: ₪${money(f)} ליחידה, ₪${money(f * lineUnits(it, l))} לשורה. עד אז הסכום לא משתנה`; };
+function cartProblem() { // null = אפשר לשלוח
+  for (const [k, l] of Object.entries(cart)) {
+    const it = itemByKey(k); if (!it) continue;
+    if (overDisc(it, l.disc)) return `${it.name}: אפשר לתת עד ${maxDisc(it)}%. ליותר מזה מבקשים הנחה מיוחדת`;
+    if (l.deal && (!l.deal.off || !l.deal.note?.trim())) return `${it.name}: בהנחה המיוחדת צריך לרשום כמה אגורות ולמה`;
+    if (l.deal && dealFinal(priceOf(it), l.disc, l.deal.off) <= 0) return `${it.name}: ההנחה המיוחדת גבוהה מהמחיר`;
+  }
+  return null;
+}
 function confirmTwice(btn) { if (btn.dataset.sure) return true; btn.dataset.sure = "1"; btn.textContent = "ללחוץ שוב לאישור"; return false; }
 async function sendOrder() {
-  const btn = $("#send");
+  const btn = $("#send"), bad = cartProblem(); if (bad) return toast(bad);
   let acc = picksCustomer() ? $("#cust").value : me.customer_account;
   if (!acc) return toast(hasBranches() ? "צריך לבחור סניף" : "צריך לבחור לקוח");
   const c = customers.find((x) => x.account === acc);
@@ -976,9 +1015,12 @@ async function sendOrder() {
     status: "ממתין לאישור", notes: $("#notes").value.trim(), delivery_date: $("#dd").value || null,
   }).select().single();
   if (error) { btn.disabled = false; btn.textContent = "שליחה לאישור"; return toast("השליחה נכשלה: " + error.message); }
-  const lines = Object.entries(cart).map(([k, l]) => { const it = itemByKey(k); return { order_id: order.id, item_key: k, item_name: it?.name || "", packs: Number(l.packs) || 0, units: Number(l.units) || 0, price: priceOf(it), discount_pct: Number(l.disc) || 0 }; });
+  const lines = Object.entries(cart).map(([k, l]) => { const it = itemByKey(k); return { order_id: order.id, item_key: k, item_name: it?.name || "", packs: Number(l.packs) || 0, units: Number(l.units) || 0, price: priceOf(it), discount_pct: Number(l.disc) || 0, ...(canDiscount() ? { deal_off: l.deal?.off || 0, deal_note: l.deal?.note?.trim() || "" } : {}) }; });
   const { error: e2 } = await sb.from("order_lines").insert(lines);
-  if (e2) { toast("ההזמנה נשמרה בלי שורות — פנו לברכי"); return; }
+  if (e2) { // הסל נשאר, וההזמנה הריקה מתבטלת
+    await sb.from("orders").update({ status: "בוטל" }).eq("id", order.id);
+    btn.disabled = false; btn.textContent = "שליחה לאישור"; return toast("ההזמנה לא נשלחה: " + e2.message);
+  }
   cart = {}; saveCart();
   toast(`הזמנה ${order.id} נשלחה לאישור`);
   location.hash = `#order/${order.id}`;
@@ -1016,8 +1058,20 @@ async function showApprove() {
   if (!isStaff()) return showCatalog();
   view.innerHTML = `<h1>הזמנות שממתינות לאישור</h1><div id="ol"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
   const list = await fetchOrders("ממתין לאישור");
+  const { data: dl } = list.length ? await sb.from("order_lines").select("order_id").in("order_id", list.map((o) => o.id)).eq("deal_state", "ממתין") : { data: [] };
+  const withDeal = new Set((dl || []).map((x) => x.order_id));
   $("#ol").innerHTML = ordersTable(list, await orderSums(list.map((o) => o.id)));
+  for (const id of withDeal) $(`#ol tr[data-o="${id}"] td:last-child`)?.insertAdjacentHTML("beforeend", `<div><span class="st wait">הנחה מיוחדת</span></div>`);
   view.onclick = (e) => { const r = e.target.closest("tr[data-o]"); if (r) location.hash = `#order/${r.dataset.o}`; };
+}
+function dealRow(o, l, canEdit, cols) { // מה ביקשו, מה הוחלט, ומי מחליט. לקוח לא רואה
+  if (!canDiscount()) return "";
+  const st = l.deal_state, off = Number(l.deal_off || 0), who = [l.deal_by_name, l.deal_note].filter(Boolean).map(esc).join(": ");
+  const ask = canEdit && st !== "אושר" ? `<button class="link" data-dask="${l.id}">${off && st === "ממתין" ? "שינוי הבקשה" : "+ הנחה מיוחדת (באישור מנהל)"}</button>` : "";
+  const body = st === "ממתין" ? `<div class="grow"><b>הנחה מיוחדת מחכה לאישור: ${agTxt(off)}</b><div class="mut">${who}</div><div>מחיר ליחידה אחרי ההנחה: ₪${money(dealFinal(l.price, l.discount_pct, off))}</div></div>${canApprove() && o.status === "ממתין לאישור" ? `<button class="pri" data-dok="${l.id}">אישור ההנחה</button><button class="bad" data-dno="${l.id}">בלי ההנחה</button>` : ""}`
+    : st === "אושר" ? `<div class="grow mut">הנחה מיוחדת אושרה: ${agTxt(off)}, במקום ₪${money(l.deal_price)}${Number(l.deal_pct) ? ` פחות ${Number(l.deal_pct)}%` : ""} · ${who} · אישור: ${esc(l.deal_decided_by_name)}</div>`
+    : st === "נדחה" ? `<div class="grow mut">הנחה מיוחדת לא אושרה: ${agTxt(off)} · ${who} · ${esc(l.deal_decided_by_name)}</div>` : "";
+  return body || ask ? `<tr class="dealr"><td colspan="${cols}"><div class="row">${body}${ask}</div></td></tr>` : "";
 }
 async function showOrder(id) {
   view.innerHTML = `<div class="sk"><i></i><i></i><i></i><i></i></div>`;
@@ -1047,7 +1101,7 @@ async function showOrder(id) {
         <td class="num" data-h="אריזות">${canEdit ? `<input data-f="packs" value="${l.packs}" style="width:70px">` : l.packs}</td>
         <td class="num" data-h="סה&quot;כ יח'">${u}</td>${picked ? `<td class="num" data-h="נאסף" ${pu < u ? 'style="color:var(--bad);font-weight:700"' : ""}>${pu}</td>` : ""}<td class="num" data-h="מחיר">${money(l.price)}</td>
         <td class="num" data-h="הנחה">${canEdit && canDiscount() ? `<input data-f="discount_pct" value="${Number(l.discount_pct || 0) || ""}" placeholder="0" style="width:60px">` : (Number(l.discount_pct) ? l.discount_pct + "%" : "")}</td>
-        <td class="num" data-h="סכום" data-lnet>${money(net)}</td></tr>`; }).join("")}
+        <td class="num" data-h="סכום" data-lnet>${money(net)}</td></tr>${dealRow(o, l, canEdit, picked ? 7 : 6)}`; }).join("")}
       <tr><th colspan="${picked ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num" id="osum">${money(sum)}</th></tr></tbody></table>
     <div class="row" style="margin-top:14px" id="acts"></div>`;
   rpc("order_delivery", { p_order: id }).then((d) => { if (!d?.done_at || !d.photos?.length || !$("#acts") || location.hash !== "#order/" + id) return; $("#acts").insertAdjacentHTML("beforebegin", `<div class="card row"><span class="grow">נמסר ב-${dmy(ilDay(d.done_at))} בשעה ${etaText(d.done_at)}${isStaff() ? ` · נהג: ${esc(d.driver)}` : ""} · החשבונית החתומה:</span>${photoBox(d.photos)}</div>`); fillPhotos(view, "delivery"); }).catch(() => {});
@@ -1060,7 +1114,7 @@ async function showOrder(id) {
   if (isStaff() && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `${canApprove() ? `<button class="pri" id="ap">אישור</button>` : `<span class="mut">מחכה לאישור של מי שמסומן "מאשר הזמנות"</span>`}<input id="rr" placeholder="סיבת דחייה" style="max-width:260px"><button class="bad" id="rj">דחייה</button>`);
   if (!isStaff() && o.created_by === me.id && o.status === "ממתין לאישור") acts.insertAdjacentHTML("beforeend", `<button class="bad" id="cn">ביטול ההזמנה</button>`);
   acts.insertAdjacentHTML("beforeend", `<button id="re">הזמנה חוזרת</button><button id="pr">הדפסה</button><span class="grow"></span><a href="${isStaff() ? "#approve" : "#orders"}">חזרה</a>`);
-  $("#re").onclick = () => { for (const l of lines || []) if (itemByKey(l.item_key)) cart[l.item_key] = { packs: l.packs, units: l.units, disc: Number(l.discount_pct) || 0 }; saveCart(); updateCartIcon(); toast("השורות הועתקו לסל"); location.hash = "#cart"; };
+  $("#re").onclick = () => { for (const l of lines || []) if (itemByKey(l.item_key)) cart[l.item_key] = { packs: l.packs, units: l.units, disc: Math.min(Number(l.deal_state === "אושר" ? l.deal_pct : l.discount_pct) || 0, maxDisc(itemByKey(l.item_key))) }; saveCart(); updateCartIcon(); toast("השורות הועתקו לסל"); location.hash = "#cart"; };
   $("#pr").onclick = () => print();
   const edits = () => [...document.querySelectorAll("#lt tr[data-l]")].map((tr) => {
     const l = (lines || []).find((x) => String(x.id) === tr.dataset.l), dEl = tr.querySelector("[data-f=discount_pct]");
@@ -1076,9 +1130,25 @@ async function showOrder(id) {
     if (ch.length) await sb.from("events").insert({ entity: "order", entity_id: String(id), action: "כמויות עודכנו", by_user: me.id }).then(() => {}, () => {});
     return true;
   };
-  if (canEdit) $("#lt").oninput = () => { let t = 0; for (const x of edits()) { const n = lineUnits(itemByKey(x.l.item_key), x) * Number(x.l.price) * (1 - x.discount_pct / 100); t += n; x.tr.querySelector("[data-lnet]").textContent = money(n); } $("#osum").textContent = money(t); };
+  $("#lt").onclick = async (e) => {
+    const b = e.target.closest("[data-dok],[data-dno],[data-dask],[data-dsave]"); if (!b) return;
+    const lid = b.dataset.dok || b.dataset.dno || b.dataset.dask || b.dataset.dsave, l = (lines || []).find((x) => String(x.id) === lid), box = b.closest("td");
+    if (b.dataset.dask) { box.innerHTML = `${dealFields(l.deal_state === "ממתין" ? Number(l.deal_off) : 0, l.deal_state === "ממתין" ? l.deal_note : "")}<button class="pri" data-dsave="${lid}">שליחה לאישור מנהל</button>${l.deal_state === "ממתין" ? ` <span class="mut">ריק = ביטול הבקשה</span>` : ""}`; box.querySelector("input").focus(); return; }
+    if (b.dataset.dsave) {
+      const deal_off = agorot(box.querySelector("[data-doff]").value), deal_note = box.querySelector("[data-dnote]").value.trim();
+      if (!deal_off && l.deal_state !== "ממתין") return toast("צריך לרשום כמה אגורות להוריד");
+      if (deal_off && !deal_note) return toast("צריך לרשום למה");
+      b.disabled = true; if (canEdit && !(await saveLines())) { b.disabled = false; return; }
+      const { error } = await sb.from("order_lines").update({ deal_off, deal_note: deal_off ? deal_note : "" }).eq("id", lid); if (error) { b.disabled = false; return rpcErr(error); }
+      toast(deal_off ? "הבקשה נשלחה למנהל" : "הבקשה בוטלה"); return showOrder(id);
+    }
+    b.disabled = true; if (canEdit && !(await saveLines())) { b.disabled = false; return; }
+    const { error } = await sb.rpc("deal_decide", { p_line: Number(lid), p_ok: !!b.dataset.dok, p_off: Number(l.deal_off) });
+    if (error) rpcErr(error); else toast(b.dataset.dok ? "ההנחה אושרה ונכנסה למחיר" : "ההנחה לא אושרה"); showOrder(id);
+  };
+  if (canEdit) $("#lt").oninput = (e) => { if (e.target.closest(".dealr")) return; let t = 0; for (const x of edits()) { const n = lineUnits(itemByKey(x.l.item_key), x) * Number(x.l.price) * (1 - x.discount_pct / 100); t += n; x.tr.querySelector("[data-lnet]").textContent = money(n); } $("#osum").textContent = money(t); };
   if ($("#sv")) $("#sv").onclick = async () => { if (await saveLines()) { toast(o.status === "מאושר" && edits().some((x) => x.packs !== Number(x.l.packs) || x.discount_pct !== Number(x.l.discount_pct || 0)) ? "נשמר. ההזמנה חזרה לאישור" : "נשמר"); refreshPending(); } showOrder(id); };
-  if ($("#ap")) $("#ap").onclick = async () => { if (!(await saveLines())) return; /* מה שהוקלד נשמר לפני האישור */ // שולחים מה שהמאשר רואה. אם מישהו שינה בינתיים, השרת מסרב
+  if ($("#ap")) $("#ap").onclick = async () => { if ((lines || []).some((l) => l.deal_state === "ממתין")) return toast("קודם מחליטים על ההנחות המיוחדות שמחכות"); if (!(await saveLines())) return; /* מה שהוקלד נשמר לפני האישור */ // שולחים מה שהמאשר רואה. אם מישהו שינה בינתיים, השרת מסרב
     const p_seen = edits().filter((x) => x.packs || x.units).map((x) => ({ id: x.l.id, item_key: x.l.item_key, packs: x.packs, units: x.units, price: Number(x.l.price), discount_pct: x.discount_pct }));
     const { error } = await sb.rpc("order_approve", { p_order: id, p_account: o.customer_account, p_seen }); if (error) { rpcErr(error); return showOrder(id); } toast("אושר"); refreshPending(); showOrder(id); };
   if ($("#rj")) $("#rj").onclick = async () => { const r = $("#rr").value.trim(); if (!r) { $("#rr").focus(); return toast("כתבו סיבה"); } const { error } = await sb.from("orders").update({ status: "נדחה", reject_reason: r }).eq("id", id); if (error) return toast(error.message); toast("נדחה"); refreshPending(); showOrder(id); };
@@ -1231,19 +1301,19 @@ function supCombo(inp, onPick = () => {}) { // חיפוש ספק: מקישים �
 const supplierNames = (rules = []) => [...new Set([...(suppliers ? suppliers.map((x) => x.name) : items.map((i) => i.sort_name)), ...rules.map((r) => r.supplier)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
 const webviewNote = () => (OLD_APP ? `<div class="card warntxt">כדי לצלם צריך את האפליקציה החדשה. <a class="btn gold" href="${APK_URL}">עדכון האפליקציה</a></div>` : "");
 const busy = async (b, fn) => { if (b.disabled) return; b.disabled = true; try { await fn(); } catch (e) { rpcErr(e); } finally { b.disabled = false; } };
-const goodsTabs = (on) => `<div class="row gtabs">${[["#goods", "קבלות"], ["#goods-in", "צפוי להגיע"], ...(isStaff() ? [["#goods-orders", "הזמנות רכש"]] : []), ["#goods-returns", "חזרות לספק"], ["#goods-rules", "נוהל ספקים"], ...(isStaff() ? [["#goods-new", "מוצרים חדשים"], ["#goods-hash", "לחשבשבת"]] : [])].map(([h, t]) => `<a href="${h}" class="${h === on ? "on" : ""}">${t}</a>`).join("")}</div>`;
+const goodsTabs = (on) => `<div class="row gtabs">${[["#goods", "קבלות"], ["#goods-in", "צפוי להגיע"], ...(isStaff() ? [["#goods-orders", "הזמנות רכש"]] : []), ["#goods-returns", "חזרות לספק"], ["#goods-rules", "הגדרות ספק"], ...(isStaff() ? [["#goods-new", "מוצרים חדשים"], ["#goods-hash", "לחשבשבת"]] : [])].map(([h, t]) => `<a href="${h}" class="${h === on ? "on" : ""}">${t}</a>`).join("")}</div>`;
 
-async function shrink(file) {
+async function shrink(file, max = 1600) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("התמונה לא נקראה"))), "image/jpeg", 0.8));
 }
-async function uploadPhotos(id, files, bucket = "goods") {
+async function uploadPhotos(id, files, bucket = "goods", max = 1600) {
   const out = [];
   for (const f of files) {
     const pdf = f.type === "application/pdf"; let body = f;
-    if (!pdf) { try { body = await shrink(f); } catch { throw new Error("התמונה לא נקראה, צריך לצלם שוב"); } }
+    if (!pdf) { try { body = await shrink(f, max); } catch { throw new Error("התמונה לא נקראה, צריך לצלם שוב"); } }
     const path = `${id}/${crypto.randomUUID()}.${pdf ? "pdf" : "jpg"}`;
     const { error } = await sb.storage.from(bucket).upload(path, body, { contentType: pdf ? "application/pdf" : "image/jpeg" });
     if (error) throw new Error("ההעלאה נכשלה, צריך לנסות שוב");
@@ -1422,8 +1492,9 @@ async function showReceive(id) {
   const [{ data: rule }, { data: rets }] = await Promise.all([sb.from("supplier_rules").select("*").eq("supplier", r.supplier).maybeSingle(),
     sb.from("supplier_returns").select("*").eq("supplier", r.supplier).or(`status.eq.ממתין לנהג,receipt_id.eq.${id}`).order("id")]);
   const po = await rpc("receipt_po", { p_receipt: id }).catch(() => null);
+  const docs = (await sb.from("goods_doc_lines").select("*").eq("receipt_id", id).order("id")).data || []; // מה שנקרא מהתעודה
   if (location.hash !== "#goods/" + id) return;
-  const again = () => showReceive(id), own = r.received_by === me.id || isStaff(), open = r.status === "בקבלה" && own, sign = r.status === "ממתין לחתימות" && own, closed = !["בקבלה", "ממתין לחתימות"].includes(r.status);
+  const again = () => showReceive(id), own = r.received_by === me.id || isStaff(), unread = (r.note_photos || []).filter((p) => !(r.doc_read || []).includes(p)), open = r.status === "בקבלה" && own, sign = r.status === "ממתין לחתימות" && own, closed = !["בקבלה", "ממתין לחתימות"].includes(r.status);
   const red = lines.filter((l) => l.refused && !l.returned), wait = (rets || []).filter((b) => b.status === "ממתין לנהג" && b.skip_receipt !== id);
   const lineHtml = (l) => `<div class="pline ${l.refused ? "red" : ""}" data-l="${l.id}">${photoBox(l.photos)}<div class="grow">
       ${l.refused ? `<div class="stamp">לא לקלוט</div>` : ""}<b>${esc(l.item_name)}</b><div class="mut">${esc(l.barcode)}</div>
@@ -1436,16 +1507,16 @@ async function showReceive(id) {
     <div class="card"><span class="st ${GR_ST[r.status]}">${r.status}</span> <span class="mut">${dmy(ilDay(r.created_at))} · ${esc(r.received_by_name)}</span>
       ${r.return_reason ? `<div class="warntxt">הוחזר לתיקון: ${esc(r.return_reason)}</div>` : ""}
       <div>${rule ? `<b>נוהל הספק:</b> תוקף של ${rule.min_days} ימים לפחות${rule.rules ? `<div class="pre">${esc(rule.rules)}</div>` : ""}` : `<span class="warntxt">לא הוגדר לספק הזה מינימום תוקף</span>`}</div>
-      ${open ? `<div class="row"><label>מספר תעודה<input id="gno" value="${esc(r.note_no)}"></label><label class="grow">הערות<input id="grm" value="${esc(r.remarks)}"></label>${camBtn("gnp", "צילום התעודה")}</div>` : `<div>תעודה: ${esc(r.note_no || "לא נרשמה")}${r.remarks ? ` · ${esc(r.remarks)}` : ""}</div>`}${photoBox(r.note_photos)}</div>
+      ${open ? `<div class="row"><label>מספר תעודה<input id="gno" value="${esc(r.note_no)}"></label><label class="grow">הערות<input id="grm" value="${esc(r.remarks)}"></label></div><div class="row">${camBtn("gnp", "סריקת תעודה או חשבונית", true)}${unread.length ? `<button id="rdn" class="pri">קריאת הפריטים (${unread.length} עמודים)</button>` : ""}</div><div class="mut">מצלמים את כל העמודים, והפריטים נפתחים לבדיקה. אפשר גם לבחור קובץ PDF</div>` : `<div>תעודה: ${esc(r.note_no || "לא נרשמה")}${r.remarks ? ` · ${esc(r.remarks)}` : ""}</div>`}${photoBox(r.note_photos)}</div>
     ${open && (red.length || wait.length) ? `<div class="stopbar">⛔ לא לשחרר את הנהג${red.length ? `<div>להחזיר לו: ${red.map((l) => esc(l.item_name)).join(", ")}</div>` : ""}${wait.length ? `<div>צריך לקחת חזרות: ${wait.map((b) => esc(b.item_name)).join(", ")}</div>` : ""}</div>` : ""}
     ${(rets || []).length ? `<h2>חזרות של הספק (${rets.length})</h2>${rets.map((b) => `<div class="card row" data-r="${b.id}"><span class="grow"><b>${esc(b.item_name)}</b> · ${n0(b.units)} יחידות${b.reason ? ` · ${esc(b.reason)}` : ""}${b.skip_receipt === id ? `<div class="warntxt">הנהג לא לקח: ${esc(b.skip_reason)}</div>` : ""}</span>${b.receipt_id === id ? `<b>✔ הנהג לקח</b>` : ""}${open ? (b.receipt_id === id || b.skip_receipt === id ? `<button data-a="undo">ביטול הסימון</button>` : `<button class="pri" data-a="took">הנהג לקח</button><button data-a="skip">לא לקח</button>`) : ""}</div>`).join("")}` : ""}
-    ${po ? poCompare(po, lines) : ""}<h2>פריטים (${lines.length})</h2>${open ? `<div id="lf"></div><button class="pri big" id="addl">+ פריט שהגיע</button>` : ""}<div id="lines">${lines.map(lineHtml).join("")}</div>
+    ${docHtml(r, docs, open)}${po ? poCompare(po, lines) : ""}<h2>פריטים (${lines.length})</h2>${open ? `<div id="lf"></div><button class="pri big" id="addl">+ פריט שהגיע</button>` : ""}<div id="lines">${lines.map(lineHtml).join("")}</div>
     ${open ? `<div class="card row"><label class="grow">שם הנהג<input id="drv" value="${esc(r.driver_name)}"></label><button class="pri" id="fin" ${lines.length ? "" : "disabled"}>סיום והדפסה לחתימה</button></div>` : ""}
     ${sign ? `<div class="card"><b>המחסנאי והנהג חותמים על הדף שלנו, לא על החשבונית.</b><div class="row"><button class="pri" id="prn">הדפסת הדף</button>${camBtn("sgn", "צילום הדף החתום")}<button id="back">חזרה לתיקון</button></div></div>` : ""}
     ${closed ? `<div class="card row"><span class="grow">נהג: ${esc(r.driver_name)} · הדף החתום:</span>${photoBox(r.signed_photos)}<button id="prn">הדפסה</button></div>${storeHtml(lines)}` : ""}
     ${closed && isStaff() ? matchHtml(r, lines) : ""}`;
   fillPhotos();
-  const pr = () => printGoods(r, lines, (rets || []).filter((b) => b.receipt_id === id || b.skip_receipt === id));
+  const pr = () => printGoods(r, lines, (rets || []).filter((b) => b.receipt_id === id || b.skip_receipt === id), docs.filter((d) => d.missing));
   if ($("#prn")) $("#prn").onclick = pr;
   if ($("#back")) $("#back").onclick = (e) => busy(e.target, async () => { await rpc("goods_reopen", { p_receipt: id, p_reason: "" }); again(); });
   if ($("#sgn")) $("#sgn").onchange = async (e) => { try { toast("מעלה..."); await rpc("goods_sign", { p_receipt: id, p_photos: await uploadPhotos(id, e.target.files) }); toast("הקבלה נסגרה. אפשר לשחרר את הנהג"); again(); } catch (x) { rpcErr(x); } };
@@ -1453,11 +1524,22 @@ async function showReceive(id) {
   if (!open) return;
   const saveHead = (ph = r.note_photos) => rpc("goods_update", { p_receipt: id, p_note_no: $("#gno").value, p_remarks: $("#grm").value, p_note_photos: ph });
   $("#gno").onchange = $("#grm").onchange = () => saveHead().catch(rpcErr);
-  $("#gnp").onchange = async (e) => { try { toast("מעלה..."); await saveHead([...r.note_photos, ...(await uploadPhotos(id, e.target.files))]); again(); } catch (x) { rpcErr(x); } };
+  const read = async (re) => { const el = document.createElement("div"); el.className = "card rdg"; el.setAttribute("role", "status"); el.innerHTML = `<b>קורא את התעודה...</b><div class="mut">זה לוקח בערך דקה. לא לסגור את המסך</div>`; $("#gnp").closest(".card").after(el);
+    try { const n = await readNote(id, re); toast(`נקראו ${n} שורות. עכשיו בודקים כל שורה`); } catch (x) { rpcErr(x); } await again(); };
+  $("#gnp").onchange = async (e) => { try { toast("מעלה..."); await saveHead([...r.note_photos, ...(await uploadPhotos(id, e.target.files, "goods", 2400))]); } catch (x) { rpcErr(x); return; } await read(false); };
+  if ($("#rdn")) $("#rdn").onclick = (e) => busy(e.target, () => read(false));
+  if ($("#rda")) $("#rda").onclick = (e) => { if (confirmTwice(e.target)) busy(e.target, () => read(true)); };
+  if ($("#dscan")) $("#dscan").onclick = () => openScan((code, s) => { // סורקים מוצר וקופצים לשורה שלו בתעודה
+    const it = byCode(code)[0], z = (x) => String(x || "").replace(/\D/g, "").replace(/^0+/, ""), left = docs.filter((d) => !d.line_id), d = left.find((x) => z(x.barcode) && z(x.barcode) === z(code)) || (it && left.find((x) => x.item_key === it.item_key));
+    s.close(); if (d) return lineForm(id, null, again, r.supplier, d);
+    toast(it ? `${it.name}: לא מחכה בתעודה` : `הברקוד ${code} לא בתעודה`); lineForm(id, null, again, r.supplier, null, it);
+  }, "סריקת מוצר מהתעודה");
   $("#addl").onclick = () => lineForm(id, null, again, r.supplier);
   $("#fin").onclick = (e) => busy(e.target, async () => { await rpc("goods_finish", { p_receipt: id, p_driver: $("#drv").value }); await again(); $("#prn")?.scrollIntoView({ block: "center" }); toast("עכשיו מדפיסים את הדף וחותמים"); });
   view.onclick = (e) => {
-    const b = e.target.closest("button[data-a]"); if (!b) return; const a = b.dataset.a, l = lines.find((x) => String(x.id) === b.closest("[data-l]")?.dataset.l), ret = Number(b.closest("[data-r]")?.dataset.r);
+    const b = e.target.closest("button[data-a]"); if (!b) return; const a = b.dataset.a, dl = docs.find((x) => String(x.id) === b.closest("[data-d]")?.dataset.d), l = lines.find((x) => String(x.id) === b.closest("[data-l]")?.dataset.l), ret = Number(b.closest("[data-r]")?.dataset.r);
+    if (dl) { if (a === "chk") return lineForm(id, null, again, r.supplier, dl);
+      if (a === "drop" && !confirmTwice(b)) return; return busy(b, async () => { await rpc("doc_line_mark", { p_receipt: id, p_doc: dl.id, p_act: a }); await again(); }); }
     if (a === "edit") return lineForm(id, l, again, r.supplier);
     if (a === "del" && !confirmTwice(b)) return;
     let why = ""; if (a === "skip") { why = prompt("למה הנהג לא לקח?"); if (!why) return; }
@@ -1470,11 +1552,44 @@ async function showReceive(id) {
   };
 }
 
+/* ---------- סריקת תעודה: כל השורות של הספק נפתחות, והמחסנאי בודק אחת אחת ---------- */
+async function readNote(id, re) {
+  const { data, error } = await sb.functions.invoke("read-note", { body: { receipt: id, again: !!re } });
+  if (error) { let m = ""; try { m = (await error.context.json()).error; } catch {} throw new Error(m || "הקריאה נכשלה. אפשר לנסות שוב או להמשיך ידנית"); }
+  if (data?.error) throw new Error(data.error); return data.lines;
+}
+const docPer = (d, it) => Number(d.per_pack) || Number(it?.pack_qty) || 0;
+function docUnits(d, it) { // סה"כ יחידות לפי התעודה. null = אי אפשר לדעת
+  if (d.qty == null || !d.qty_kind) return null; if (d.qty_kind === "יחידה") return Number(d.qty); const p = docPer(d, it); return p ? Number(d.qty) * p : null;
+}
+function docQty(d) {
+  const it = itemByKey(d.item_key), u = docUnits(d, it); if (d.qty == null) return `<span class="warntxt">הכמות לא נקראה</span>`;
+  if (!d.qty_kind) return `בתעודה <b>${n0(d.qty)}</b> <span class="warntxt">לא ברור אם קרטונים או יחידות</span>`;
+  return d.qty_kind === "קרטון" ? `בתעודה <b>${n0(d.qty)}</b> קרטונים${u ? ` <span class="mut">(${n0(u)} יחידות)</span>` : ""}` : `בתעודה <b>${n0(d.qty)}</b> יחידות`;
+}
+function docGuess(d) { // הצעות לפריט שלא זוהה: מילים משותפות, עדיפות לספק הזה
+  const w = [...new Set(d.name.replace(/["'׳״.,()\-/]/g, " ").split(/\s+/).filter((x) => x.length > 1))]; if (!w.length) return [];
+  return items.map((i) => ({ i, n: w.filter((x) => i.name.includes(x)).reduce((s, x) => s + (/\d/.test(x) ? 1 : 2), 0) })).filter((x) => x.n >= Math.max(3, w.length)).sort((a, b) => b.n - a.n).slice(0, 4).map((x) => x.i);
+}
+function docHtml(r, docs, open) {
+  if (!docs.length) return ""; const left = docs.filter((d) => !d.line_id && !d.missing), miss = docs.filter((d) => d.missing), done = docs.length - left.length - miss.length;
+  if (!open) return miss.length ? `<div class="card"><h2 class="warntxt">בתעודה ולא הגיע (${miss.length})</h2>${miss.map((d) => `<div>${esc(d.name)} · ${docQty(d)}</div>`).join("")}</div>` : "";
+  const sname = (r.doc_supplier || "").trim(), first = sname.split(/\s+/).filter((x) => x.length > 2 && !["חברת", "שיווק", "תעשיות"].includes(x)), odd = first.length && !first.some((x) => r.supplier.includes(x));
+  const row = (d) => { const it = itemByKey(d.item_key), nm = it?.name || d.name; return `<div class="pline ${d.missing ? "red" : it ? "" : "part"}" data-d="${d.id}"><div class="grow"><b>${esc(nm)}</b>${it && it.name !== d.name ? `<div class="mut">בתעודה: ${esc(d.name)}</div>` : ""}${d.name_orig ? `<div class="mut" dir="auto">${esc(d.name_orig)}</div>` : ""}<div class="mut">${d.barcode ? `ברקוד ${esc(d.barcode)}` : d.sku ? `מק"ט ספק ${esc(d.sku)}` : "בלי ברקוד בתעודה"}</div>
+    ${it ? "" : `<div class="warntxt">לא זוהה אצלנו. בבדיקה בוחרים את הפריט</div>`}<div class="ord">${docQty(d)}</div>
+    <div class="row">${d.missing ? `<b class="warntxt">לא הגיע</b><button data-a="undo">ביטול</button>` : `<button class="pri" data-a="chk">בדיקה</button><button data-a="missing">לא הגיע</button><button data-a="drop">לא פריט</button>`}</div></div></div>`; };
+  return `<div class="card" id="docb"><div class="row"><h2 class="grow">מהתעודה: נבדקו ${done + miss.length} מתוך ${docs.length}</h2>${left.length ? scanBtn("dscan", "סריקת מוצר") : ""}</div>${sname || r.doc_no ? `<div class="mut">${esc([sname, r.doc_no && `מסמך ${r.doc_no}`].filter(Boolean).join(" · "))}</div>` : ""}
+    ${odd ? `<div class="warntxt">על המסמך כתוב ${esc(sname)}, והקבלה נפתחה על ${esc(r.supplier)}. לבדוק שזה הספק הנכון</div>` : ""}${r.doc_note ? `<div class="warntxt">לא היה קריא: ${esc(r.doc_note)}</div>` : ""}
+    <div class="mut">הקריאה יכולה לטעות. סופרים כל פריט, ומשווים גם למסמך עצמו</div>${done + miss.length ? "" : `<button id="rda">לקרוא הכול מחדש</button>`}${left.length ? "" : `<b class="res">✔ כל השורות נבדקו</b>`}</div>${left.map(row).join("")}${miss.length ? `<details ${left.length ? "" : "open"}><summary>לא הגיעו (${miss.length})</summary>${miss.map(row).join("")}</details>` : ""}`;
+}
+
 /* ---------- סריקת ברקוד במצלמה: הזמנה, זיכוי, חזרה, קבלת סחורה, ליקוט ומחסן ---------- */
 const ICO_SCAN = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>`;
 const scanBtn = (id, text = "סריקת ברקוד") => `<button type="button" class="scanb" id="${id}">${ICO_SCAN} ${text}</button>`;
+let links = new Map(); // ברקודים שהמחסנאי חיבר לפריט שלנו
 function byCode(raw, list = items, get = (i) => i.barcode) { // אפסים בהתחלה לא משנים. ברקוד של קרטון (14 ספרות) מוביל לפריט שבתוכו
   const c = String(raw || "").trim(), z = (x) => String(x || "").trim().replace(/^0+/, ""); if (!z(c)) return [];
+  if (list === items && links.has(z(c))) { const i = itemByKey(links.get(z(c))); if (i) return [i]; }
   const ex = list.filter((i) => z(get(i)) === z(c)); if (ex.length || !/^\d{14}$/.test(c)) return ex;
   return list.filter((i) => { const b = String(get(i) || "").trim(); return /^\d{8,13}$/.test(b) && b.padStart(13, "0").slice(0, 12) === c.slice(1, 13); });
 }
@@ -1537,29 +1652,36 @@ function itemPicker(box, onPick, ph = "שם פריט או ברקוד", prefer = 
   const list = () => { res.innerHTML = hits.map((i, n) => `<button type="button" data-n="${n}">${esc(i.name)} <span class="mut">${prefer()?.has(i.item_key) ? "" : esc(itemSupplier(i)) + " · "}${esc(i.barcode || "")}</span></button>`).join(""); };
   const own = () => { const p = prefer(); if (q.value.trim() || !p?.size) return; hits = items.filter((i) => p.has(i.item_key)).slice(0, 150); list(); res.insertAdjacentHTML("afterbegin", `<div class="mut">מה שקונים מהספק הזה:</div>`); res.classList.add("long"); };
   const choose = (i) => { q.value = i.name; res.innerHTML = ""; onPick(i); };
-  q.oninput = () => { onPick(null); hits = find(q.value); if (hits.length === 1 && byCode(q.value, hits).length) return choose(hits[0]); res.classList.remove("long"); list(); if (!q.value.trim()) own(); }; q.onfocus = own;
+  q.oninput = () => { onPick(null); hits = find(q.value); if (hits.length === 1 && /^\d{6,14}$/.test(q.value.trim()) && byCode(q.value)[0] === hits[0]) return choose(hits[0]); res.classList.remove("long"); list(); if (!q.value.trim()) own(); }; q.onfocus = own;
   q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); if (hits.length === 1) choose(hits[0]); } }; // קורא ברקוד שולח Enter
   res.onclick = (e) => { const b = e.target.closest("button"); if (b) choose(hits[b.dataset.n]); };
   box.querySelector("[data-scan]").onclick = () => scanItem((i) => { if (!q.isConnected) return; choose(i); [...(box.closest("form") || document).querySelectorAll('input[inputmode="decimal"]')].find((x) => box.compareDocumentPosition(x) & 4 && !x.value && x.offsetParent)?.focus(); });
   return { input: q, choose };
 }
 
-function lineForm(id, l, done, supplier) {
-  const box = $("#lf"); let it = l?.item_key ? itemByKey(l.item_key) || { item_key: l.item_key, name: l.item_name } : null, photos = [...(l?.photos || [])];
-  box.innerHTML = `<form class="card gform" id="gf"><h2>${l ? "תיקון פריט" : "פריט שהגיע"}</h2>
+function lineForm(id, l, done, supplier, dl = null, pre = null) { // dl: שורה מהתעודה. pre: פריט שנסרק
+  const box = $("#lf"); let it = l?.item_key ? itemByKey(l.item_key) || { item_key: l.item_key, name: l.item_name } : dl ? itemByKey(dl.item_key) || null : pre, photos = [...(l?.photos || [])];
+  box.innerHTML = `<form class="card gform" id="gf"><h2>${l ? "תיקון פריט" : dl ? "בדיקת פריט מהתעודה" : "פריט שהגיע"}</h2>
+    ${dl ? `<div><b>${esc(dl.name)}</b><div class="ord">${docQty(dl)}</div>${it ? "" : `<div class="warntxt">לא זוהה. בוחרים את הפריט שלנו:</div><div class="ires" id="dgs">${docGuess(dl).map((i) => `<button type="button" data-k="${esc(i.item_key)}">${esc(i.name)} <span class="mut">${esc(i.barcode || "")}</span></button>`).join("")}</div>`}</div>` : ""}
     <div class="row">${camBtn("lp", "צילום הסחורה")}<span id="lph">${photoBox(photos, true)}</span></div><div class="mut">לצלם כך שרואים את הברקוד, התוקף והכשרות</div>
     <div id="ip"></div><div class="mut" id="newit" hidden>המוצר לא קיים במערכת. ייכנס לפי השם שכתבתם, והמשרד יקבל התראה לפתוח אותו</div>
-    <div class="grid2"><label>אריזות<input name="packs" inputmode="decimal" value="${l && l.packs > 0 ? Number(l.packs) : ""}"></label><label>יחידות באריזה<input name="pack_qty" inputmode="decimal" value="${l ? Number(l.pack_qty) || "" : ""}"></label>
+    ${dl && (dl.barcode || dl.sku) ? `<label class="ck" id="dlk" ${it ? "hidden" : ""}><input type="checkbox" name="link" checked> ${dl.barcode ? `לחבר את הברקוד ${esc(dl.barcode)}` : `לחבר את מק"ט הספק ${esc(dl.sku)}`} לפריט הזה מעכשיו</label>` : ""}
+    ${dl ? `<button type="button" id="allin">ספרתי, הגיע הכול כמו בתעודה</button>` : ""}<div class="grid2"><label>אריזות<input name="packs" inputmode="decimal" value="${l && l.packs > 0 ? Number(l.packs) : ""}"></label><label>יחידות באריזה<input name="pack_qty" inputmode="decimal" value="${l ? Number(l.pack_qty) || "" : ""}"></label>
       <label>יחידות בודדות<input name="units" inputmode="decimal" value="${l && l.units > 0 ? Number(l.units) : ""}"></label><label>מתוכן שבור או פגום<input name="damaged_units" inputmode="decimal" value="${l && l.damaged_units > 0 ? Number(l.damaged_units) : ""}"></label>
-      <label>סה"כ יחידות בתעודה<input name="expected_units" inputmode="decimal" value="${l?.expected_units != null ? Number(l.expected_units) : ""}"></label><label>תוקף<input name="expiry" type="date" value="${l?.expiry || ""}"></label></div>
+      <label>סה"כ יחידות בתעודה<input name="expected_units" inputmode="decimal" value="${l?.expected_units != null ? Number(l.expected_units) : dl ? docUnits(dl, it) ?? "" : ""}"></label><label>תוקף<input name="expiry" type="date" value="${l?.expiry || ""}"></label></div>
     <label class="ck"><input type="checkbox" name="no_expiry" ${l?.no_expiry ? "checked" : ""}> מוצר בלי תוקף</label>
     <label>כשרות<input name="kosher" list="kosh" value="${esc(l?.kosher || "")}"></label><datalist id="kosh">${["בד\"ץ העדה החרדית", "הרב לנדא", "חתם סופר", "בד\"ץ בית יוסף", "הרב רובין", "הרב מחפוד", "הרבנות", "לא מזון"].map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
     <div class="row"><b>כשר לפסח?</b>${["כן", "לא"].map((p) => `<label class="ck"><input type="radio" name="pesach" value="${p}" ${l?.pesach === p ? "checked" : ""}> ${p}</label>`).join("")}</div>
     <label>לא מקבלים את הפריט, הסיבה<input name="refuse_note" list="rfs" value="${esc(l?.refuse_note || "")}" placeholder="ריק = מקבלים"></label><datalist id="rfs"><option value="אין כשרות"><option value="לא הוזמן"><option value="הגיע פגום"></datalist>
     <label>הערה<input name="remark" value="${esc(l?.remark || "")}"></label>
     <div class="row"><button class="pri" id="lsv">שמירה</button><button type="button" id="lcx">ביטול</button></div></form>`;
-  const f = $("#gf"), pick = itemPicker($("#ip"), (i) => { it = i; $("#newit").hidden = !!i || !pick?.input.value; if (i && !f.pack_qty.value) f.pack_qty.value = Number(i.pack_qty) || ""; }, undefined, () => supItems.get(supplier));
-  if (l) pick.input.value = l.item_name;
+  let expTouched = false; const allIn = () => { const b = $("#allin"); if (b) b.hidden = docUnits(dl, it) == null; };
+  const f = $("#gf"), pick = itemPicker($("#ip"), (i) => { it = i; $("#newit").hidden = !!i || !pick?.input.value; if (i && !f.pack_qty.value) f.pack_qty.value = Number(i.pack_qty) || "";
+    if (dl) { if (!expTouched) f.expected_units.value = docUnits(dl, i) ?? ""; if ($("#dlk")) $("#dlk").hidden = !!i && i.item_key === dl.item_key; allIn(); } }, undefined, () => supItems.get(supplier));
+  if (l) pick.input.value = l.item_name; else if (it) pick.choose(it);
+  if (dl) { if (!f.pack_qty.value && docPer(dl, it)) f.pack_qty.value = docPer(dl, it); else if (dl.per_pack) f.pack_qty.value = Number(dl.per_pack); f.expected_units.oninput = () => { expTouched = true; }; allIn();
+    if (!it) pick.input.placeholder = "חיפוש הפריט אצלנו"; if ($("#dgs")) $("#dgs").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) { pick.choose(itemByKey(b.dataset.k)); $("#dgs").innerHTML = ""; } };
+    $("#allin").onclick = () => { const u = docUnits(dl, it), p = numIn(f.pack_qty.value) || 0, k = p > 0 ? Math.floor(u / p) : 0; f.packs.value = k || ""; f.units.value = u - k * p || ""; }; }
   $("#lp").onchange = async (e) => {
     const files = [...e.target.files]; e.target.value = ""; $("#lsv").disabled = true; toast("מעלה...");
     try { photos.push(...(await uploadPhotos(id, files))); if (!$("#lph")) return; $("#lph").innerHTML = photoBox(photos, true); fillPhotos(box);
@@ -1572,13 +1694,15 @@ function lineForm(id, l, done, supplier) {
     const v = Object.fromEntries(new FormData(f)), nums = {};
     for (const k of ["packs", "pack_qty", "units", "damaged_units", "expected_units"]) { nums[k] = numIn(v[k]); if (Number.isNaN(nums[k])) throw new Error("צריך לרשום כמות במספרים"); }
     if (!photos.length) throw new Error("קודם מצלמים את הסחורה");
-    await rpc("goods_line_save", { p_receipt: id, p_line: l?.id ?? null, p: { ...nums, item_key: it?.item_key || "", item_name: pick.input.value, expiry: v.expiry, no_expiry: !!v.no_expiry, kosher: v.kosher, pesach: v.pesach || "", refuse_note: v.refuse_note, remark: v.remark, photos } });
+    const nm = pick.input.value.trim() || dl?.name || "", p = { ...nums, item_key: it?.item_key || "", item_name: nm, expiry: v.expiry, no_expiry: !!v.no_expiry, kosher: v.kosher, pesach: v.pesach || "", refuse_note: v.refuse_note, remark: v.remark, photos };
+    if (dl) { const lk = !!v.link && !!it && it.item_key !== dl.item_key; await rpc("doc_line_receive", { p_receipt: id, p_doc: dl.id, p, p_link: lk }); if (lk && /^\d{6,14}$/.test(dl.barcode)) links.set(dl.barcode.replace(/^0+/, ""), it.item_key); }
+    else await rpc("goods_line_save", { p_receipt: id, p_line: l?.id ?? null, p });
     await done();
   }); };
   box.scrollIntoView({ block: "start" }); fillPhotos(box);
 }
 
-function printGoods(r, lines, rets) {
+function printGoods(r, lines, rets, miss = []) {
   const w = printWin(); if (!w) return toast("הדפדפן חסם חלון הדפסה");
   const ok = lines.filter((l) => !l.refused), bad = lines.filter((l) => l.refused), took = rets.filter((b) => b.receipt_id === r.id), skip = rets.filter((b) => b.receipt_id !== r.id);
   w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>אישור קבלת סחורה ${r.id}</title><style>@page{size:A4;margin:12mm}body{font-family:Heebo,Arial,sans-serif;max-width:190mm;margin:0 auto;color:#111;font-size:13px}h1{margin:0;font-size:24px}h2{font-size:16px;margin:16px 0 4px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:5px 6px;text-align:right}th{background:#eee}tr{break-inside:avoid}.n{font-weight:700;font-size:15px}.red{border:3px solid #c00;padding:8px;margin-top:16px;break-inside:avoid}.red h2{color:#c00;margin-top:0;font-size:20px}.sig{display:flex;gap:30px;margin-top:30px;break-inside:avoid}.sig div{flex:1}.sig span{display:block;border-bottom:1px solid #111;height:38px;margin-bottom:4px}</style></head><body>
@@ -1586,6 +1710,7 @@ function printGoods(r, lines, rets) {
     <div>עינבר שיווק והפצה בע"מ</div><p><b>ספק:</b> ${esc(r.supplier)} · <b>תאריך:</b> ${dmy(ilDay(r.created_at))} · <b>תעודת משלוח:</b> ${esc(r.note_no || "לא נרשמה")}</p>
     <h2>התקבל</h2>${ok.length ? `<table><thead><tr><th>פריט</th><th>ברקוד</th><th>התקבל, ביחידות</th><th>תוקף</th><th>כשרות</th><th>פסח</th><th>הערות</th></tr></thead><tbody>${ok.map((l) => `<tr><td>${esc(l.item_name)}</td><td>${esc(l.barcode)}</td><td class="n">${n0(l.accepted_units)}</td><td>${l.expiry ? dmy(l.expiry) : "אין"}</td><td>${esc(l.kosher)}</td><td>${esc(l.pesach)}</td><td>${[l.damaged_units > 0 ? `פגום ${n0(l.damaged_units)}, לא התקבל` : "", l.expected_units != null && Number(l.expected_units) !== Number(l.total_units) ? `בתעודה ${n0(l.expected_units)}` : "", esc(l.remark)].filter(Boolean).join(" · ")}</td></tr>`).join("")}</tbody></table>` : "<p>לא התקבלה סחורה</p>"}
     ${bad.length ? `<div class="red"><h2>לא התקבל, חזר עם הנהג</h2><table><thead><tr><th>פריט</th><th>ברקוד</th><th>יחידות</th><th>תוקף</th><th>הסיבה</th></tr></thead><tbody>${bad.map((l) => `<tr><td>${esc(l.item_name)}</td><td>${esc(l.barcode)}</td><td class="n">${n0(l.total_units)}</td><td>${l.expiry ? dmy(l.expiry) : ""}</td><td>${esc([l.short_text, l.refuse_note].filter(Boolean).join(" · "))}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${miss.length ? `<div class="red"><h2>בתעודה ולא הגיע</h2><table><thead><tr><th>פריט</th><th>ברקוד</th><th>כמות בתעודה</th></tr></thead><tbody>${miss.map((d) => `<tr><td>${esc(d.name)}</td><td>${esc(d.barcode)}</td><td class="n">${d.qty == null ? "לא נקרא" : `${n0(d.qty)} ${d.qty_kind === "קרטון" ? "קרטונים" : d.qty_kind === "יחידה" ? "יחידות" : ""}`}</td></tr>`).join("")}</tbody></table></div>` : ""}
     ${took.length ? `<h2>חזרות שהנהג לקח, לזיכוי</h2><table><thead><tr><th>פריט</th><th>יחידות</th><th>הסיבה</th></tr></thead><tbody>${took.map((b) => `<tr><td>${esc(b.item_name)}</td><td class="n">${n0(b.units)}</td><td>${esc(b.reason)}</td></tr>`).join("")}</tbody></table>` : ""}
     ${skip.length ? `<p><b>חזרות שהנהג לא לקח:</b> ${skip.map((b) => `${esc(b.item_name)} ${n0(b.units)} (${esc(b.skip_reason)})`).join(", ")}</p>` : ""}${r.remarks ? `<p><b>הערות:</b> ${esc(r.remarks)}</p>` : ""}
     <div class="sig"><div><span></span>חתימת המחסנאי: ${esc(r.received_by_name)}</div><div><span></span>חתימת הנהג: ${esc(r.driver_name)}</div></div><script>onload=()=>print()<\/script></body></html>`);
@@ -1645,11 +1770,26 @@ async function showRules() {
   if (!canReceive()) return showHome();
   view.onclick = null; view.onchange = null; view.oninput = null;
   view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods-rules")}<div class="card">מינימום תוקף הוא מספר הימים שצריכים להישאר ביום שהסחורה מגיעה. פחות מזה מקבל חותמת אדומה ולא נקלט.</div><input id="rq" placeholder="חיפוש ספק" style="margin:10px 0"><div id="rl"></div>`;
-  const { data, error } = await sb.from("supplier_rules").select("*"); if (!$("#rl")) return; if (error) return ($("#rl").innerHTML = `<div class="empty">הטעינה נכשלה</div>`);
-  await loadSuppliers(); if (!$("#rl")) return; const all = supplierNames(data), ed = isStaff(); 
-  const draw = () => { const w = $("#rq").value.trim(); $("#rl").innerHTML = `<table><thead><tr><th>ספק</th><th>מינימום ימי תוקף</th><th>הוראות למחסנאי</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>${all.filter((s) => s.includes(w)).map((s) => { const x = data.find((d) => d.supplier === s); return `<tr data-s="${esc(s)}"><td>${esc(s)}</td><td>${ed ? `<input name="d" inputmode="numeric" style="width:80px" value="${x ? x.min_days : ""}">` : x ? x.min_days : "לא הוגדר"}</td><td>${ed ? `<input name="t" value="${esc(x?.rules || "")}">` : esc(x?.rules || "")}</td>${ed ? `<td><button data-a="sv">שמירה</button></td>` : ""}</tr>`; }).join("")}</tbody></table>`; };
+  const [{ data, error }, cr] = await Promise.all([sb.from("supplier_rules").select("*"), sb.from("supplier_credits").select("supplier,pct,full_items")]); if (!$("#rl")) return; if (error || cr.error) return ($("#rl").innerHTML = `<div class="empty">הטעינה נכשלה</div>`);
+  await loadSuppliers(); if (!$("#rl")) return; const ed = isStaff(), adm = me.role === "admin", credits = new Map(cr.data.map((x) => [x.supplier, { pct: Number(x.pct), full: x.full_items || [] }])), all = [...new Set([...supplierNames(data), ...credits.keys()])].sort((a, b) => a.localeCompare(b, "he"));
+  const row = (s) => { const x = data.find((d) => d.supplier === s), c = credits.get(s) || { pct: 100, full: [] };
+    return `<div class="card suprow" data-s="${esc(s)}"><b>${esc(s)}</b><div class="grid2"><label>מינימום ימי תוקף${ed ? `<input name="d" inputmode="numeric" value="${x ? x.min_days : ""}" placeholder="לא הוגדר">` : `<div>${x ? x.min_days : "לא הוגדר"}</div>`}</label><label>הוראות למחסנאי${ed ? `<input name="t" value="${esc(x?.rules || "")}">` : `<div>${esc(x?.rules || "")}</div>`}</label>
+      <label>זיכוי ללקוח על פגום או פג תוקף, באחוזים${adm ? `<input name="p" inputmode="decimal" value="${c.pct}">` : `<div>${c.pct}%</div>`}</label></div>
+      ${c.full.length ? `<div class="mut">בזיכוי מלא: ${c.full.map((k) => `<span class="pill">${esc(itemByKey(k)?.name || k)}${adm ? ` <button type="button" class="link" data-un="${esc(k)}">הסרה</button>` : ""}</span>`).join(" ")}</div>` : ""}<div class="fip"></div>
+      ${ed ? `<div class="row">${adm ? `<button type="button" data-a="fi">+ מוצר בזיכוי מלא</button>` : ""}<button class="pri" data-a="sv">שמירה</button></div>` : ""}</div>`; };
+  const draw = () => { const w = heNorm($("#rq").value.trim()), hits = all.filter((s) => heNorm(s).includes(w)).sort((a, b) => ((credits.get(b)?.pct ?? 100) < 100) - ((credits.get(a)?.pct ?? 100) < 100)); $("#rl").innerHTML = hits.slice(0, 40).map(row).join("") + (hits.length > 40 ? `<div class="mut">מוצגים 40 מתוך ${hits.length}. אפשר לחפש לפי שם</div>` : ""); };
+  const saveC = async (s, pct, full) => { await rpc("supplier_credit_save", { p_supplier: s, p_pct: pct, p_full: full }); credits.set(s, { pct, full }); };
   $("#rq").oninput = draw; draw();
-  $("#rl").onclick = (e) => { const b = e.target.closest("button[data-a]"); if (!b) return; const t = b.closest("tr"); busy(b, async () => { const d = t.querySelector("[name=d]").value.trim(), txt = t.querySelector("[name=t]").value; if (!/^\d+$/.test(d)) throw new Error("צריך לרשום מספר ימים"); await rpc("supplier_rule_save", { p_supplier: t.dataset.s, p_min_days: Number(d), p_rules: txt }); const o = data.find((x) => x.supplier === t.dataset.s); if (o) { o.min_days = Number(d); o.rules = txt; } else data.push({ supplier: t.dataset.s, min_days: Number(d), rules: txt }); toast("נשמר"); }); };
+  $("#rl").onclick = (e) => { const t = e.target.closest(".suprow"), un = e.target.closest("[data-un]"), b = e.target.closest("button[data-a]"); if (!t) return; const s = t.dataset.s, c = credits.get(s) || { pct: 100, full: [] };
+    const again = () => { const d = document.createElement("div"); d.innerHTML = row(s); t.replaceWith(d.firstElementChild); };
+    if (un) return busy(un, async () => { await saveC(s, c.pct, c.full.filter((k) => k !== un.dataset.un)); toast("הוסר"); again(); });
+    if (!b) return;
+    if (b.dataset.a === "fi") { const box = t.querySelector(".fip"); box.innerHTML = ""; itemPicker(box, (i) => { if (i) saveC(s, c.pct, [...new Set([...c.full, i.item_key])]).then(() => { toast("המוצר יזוכה במלואו"); again(); }, rpcErr); }, "איזה מוצר מזוכה במלואו?", () => supItems.get(s)); return; }
+    busy(b, async () => { const d = t.querySelector("[name=d]").value.trim(), txt = t.querySelector("[name=t]").value, pi = t.querySelector("[name=p]"), pct = pi ? numIn(pi.value.replace("%", "")) : null;
+      if (d !== "" && !/^\d+$/.test(d)) throw new Error("ימי התוקף צריכים להיות מספר"); if (d === "" && txt.trim()) throw new Error("צריך לרשום גם מינימום ימי תוקף");
+      if (pi && !(pct >= 0 && pct <= 100 && pi.value.trim() !== "")) throw new Error("אחוז הזיכוי צריך להיות בין 0 ל-100");
+      if (d !== "") { await rpc("supplier_rule_save", { p_supplier: s, p_min_days: Number(d), p_rules: txt }); const o = data.find((x) => x.supplier === s); if (o) { o.min_days = Number(d); o.rules = txt; } else data.push({ supplier: s, min_days: Number(d), rules: txt }); }
+      if (pi && pct !== c.pct) await saveC(s, pct, c.full); toast("נשמר"); }); };
 }
 
 /* ---------- סדר המחסן ומוצרים חדשים ---------- */
@@ -2128,6 +2268,28 @@ async function callAdmin(body) {
   if (data?.error) throw new Error(data.error);
   return data;
 }
+// החברות = קודי המיון של הקטלוג
+const companies = () => { const m = new Map(); for (const i of items) if (i.sort_code && i.sort_name) m.set(Number(i.sort_code), i.sort_name); return [...m].sort((a, b) => a[1].localeCompare(b[1], "he")); };
+const compName = (c) => items.find((i) => Number(i.sort_code) === Number(c))?.sort_name || `חברה ${c}`;
+function discForm(u, rows) { // אחוז לכל החברות, ואחוז אחר לחברות מסוימות
+  document.querySelector("#discf")?.remove();
+  const cs = companies(), all = rows.find((r) => !r.sort_code);
+  for (const r of rows) if (r.sort_code && !cs.some(([c]) => c === Number(r.sort_code))) cs.push([Number(r.sort_code), compName(r.sort_code)]);
+  const line = (c = "", p = "") => `<div class="row dline"><select data-c aria-label="חברה"><option value="">בחירת חברה…</option>${cs.map(([k, n]) => `<option value="${k}" ${Number(c) === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select><input data-p inputmode="decimal" value="${p}" placeholder="אחוז" aria-label="אחוז"><button type="button" class="link" data-rm>הסרה</button></div>`;
+  $("#ul").insertAdjacentHTML("beforebegin", `<div id="discf"><form class="card"><h3>עד כמה הנחה ${esc(u.full_name)} יכול לתת לבד</h3>
+    <label>גורף, על כל החברות, עד 25%<input id="dall" inputmode="decimal" value="${all ? Number(all.max_pct) : ""}" placeholder="0"></label>
+    <h3>חברות עם אחוז אחר</h3><div id="dls">${rows.filter((r) => r.sort_code).map((r) => line(r.sort_code, Number(r.max_pct))).join("")}</div>
+    <div class="row"><button type="button" id="dadd">+ חברה</button><span class="grow"></span><button type="button" id="dcan">סגירה</button><button class="pri">שמירה</button></div>
+    <p class="mut">יותר מזה הסוכן יכול רק לבקש הנחה מיוחדת, והיא מחכה לאישור מנהל. סוכן שהאתר פתוח אצלו יראה את השינוי אחרי רענון.</p></form></div>`);
+  const box = $("#discf"); box.scrollIntoView({ block: "center" }); box.querySelector("#dall").focus({ preventScroll: true });
+  box.onclick = (e) => { if (e.target.id === "dadd") { $("#dls").insertAdjacentHTML("beforeend", line()); $("#dls").lastElementChild.querySelector("select").focus(); } else if (e.target.id === "dcan") box.remove(); else if (e.target.closest("[data-rm]")) e.target.closest(".dline").remove(); };
+  box.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault(); const num = (v) => { const t = v.trim().replace(",", ".").replace("%", ""); return /^\d+(\.\d+)?$/.test(t) && Number(t) <= 25 ? Number(t) : null; };
+    const out = [], g = $("#dall").value.trim(), gp = g === "" ? 0 : num(g); if (gp == null) return toast("אפשר לתת לסוכן עד 25%"); out.push({ sort_code: 0, max_pct: gp });
+    for (const d of box.querySelectorAll(".dline")) { const c = Number(d.querySelector("[data-c]").value), p = num(d.querySelector("[data-p]").value); if (!c) return toast("צריך לבחור חברה"); if (p == null) return toast(`אפשר לתת עד 25%: ${compName(c)}`); if (out.some((x) => x.sort_code === c)) return toast(`${compName(c)} מופיעה פעמיים`); out.push({ sort_code: c, max_pct: p }); }
+    const { error } = await sb.rpc("set_agent_discounts", { p_user: u.id, p_rows: out }); if (error) return rpcErr(error); toast("ההנחות נשמרו"); showUsers();
+  };
+}
 async function showUsers() {
   if (me.role !== "admin") return showCatalog();
   view.innerHTML = `<h1>משתמשים</h1>
@@ -2149,12 +2311,15 @@ async function showUsers() {
     try { await callAdmin({ action: "create", ...f, password: f.password || undefined, redirect: location.origin + location.pathname, agent_no: f.agent_no ? Number(f.agent_no) : null }); toast("נוסף"); showUsers(); } catch (err) { toast(err.message); }
   };
   try {
-    const { users } = await callAdmin({ action: "list" });
-    $("#ul").innerHTML = `<table><thead><tr><th>שם</th><th>מייל</th><th>תפקיד</th><th>סוכן</th><th>לקוח</th><th>פעיל</th><th>מאשר הזמנות</th><th>מאשר חשבוניות</th><th></th></tr></thead><tbody>
+    const [{ users }, dq] = await Promise.all([callAdmin({ action: "list" }), sb.from("agent_discounts").select("user_id,sort_code,max_pct")]);
+    const dRows = (id) => (dq.data || []).filter((r) => r.user_id === id).sort((a, b) => a.sort_code - b.sort_code);
+    const discSummary = (id) => { const r = dRows(id); return r.length ? r.map((x) => `${x.sort_code ? compName(x.sort_code) : "הכול"} ${Number(x.max_pct)}%`).join(", ") : "לא נקבע, לכן 0%"; };
+    $("#ul").innerHTML = `<table><thead><tr><th>שם</th><th>מייל</th><th>תפקיד</th><th>סוכן</th><th>לקוח</th><th>פעיל</th><th>מאשר הזמנות</th><th>מאשר חשבוניות</th><th>הנחות</th><th></th></tr></thead><tbody>
       ${users.map((u) => `<tr data-u="${u.id}"><td>${esc(u.full_name)}</td><td>${esc(u.email.replace(USER_DOM, ""))}</td><td>${ROLE_HE[u.role] || u.role}</td><td>${u.agent_no ?? ""}</td><td>${esc(u.customer_account || "")}</td>
-        <td>${u.active ? "כן" : "לא"}</td><td>${["admin", "approver"].includes(u.role) ? `<button class="link" data-act="${u.can_approve ? "apoff" : "apon"}">${u.can_approve ? "כן (לבטל)" : "לא (להפעיל)"}</button>${u.can_approve_at ? `<div class="mut">${esc(users.find((x) => x.id === u.can_approve_by)?.full_name || "")} · ${new Date(u.can_approve_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}</div>` : ""}` : ""}</td><td>${["admin", "approver"].includes(u.role) ? `<button class="link" data-act="${u.can_invoice ? "invoff" : "invon"}">${u.can_invoice ? "כן (לבטל)" : "לא (להפעיל)"}</button>` : ""}</td><td>${u.id === me.id ? "" : `<button class="link" data-act="${u.active ? "off" : "on"}">${u.active ? "השבתה" : "הפעלה"}</button> · <button class="link" data-act="pw">סיסמה חדשה</button>`}</td></tr>`).join("")}</tbody></table>`;
+        <td>${u.active ? "כן" : "לא"}</td><td>${["admin", "approver"].includes(u.role) ? `<button class="link" data-act="${u.can_approve ? "apoff" : "apon"}">${u.can_approve ? "כן (לבטל)" : "לא (להפעיל)"}</button>${u.can_approve_at ? `<div class="mut">${esc(users.find((x) => x.id === u.can_approve_by)?.full_name || "")} · ${new Date(u.can_approve_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}</div>` : ""}` : ""}</td><td>${["admin", "approver"].includes(u.role) ? `<button class="link" data-act="${u.can_invoice ? "invoff" : "invon"}">${u.can_invoice ? "כן (לבטל)" : "לא (להפעיל)"}</button>` : ""}</td><td>${u.role === "agent" ? `<button class="link" data-act="disc">הנחות</button><div class="mut">${esc(discSummary(u.id))}</div>` : ""}</td><td>${u.id === me.id ? "" : `<button class="link" data-act="${u.active ? "off" : "on"}">${u.active ? "השבתה" : "הפעלה"}</button> · <button class="link" data-act="pw">סיסמה חדשה</button>`}</td></tr>`).join("")}</tbody></table>`;
     $("#ul").onclick = async (e) => {
       const b = e.target.closest("[data-act]"); if (!b) return; const id = b.closest("tr").dataset.u;
+      if (b.dataset.act === "disc") { if (dq.error) return toast("ההגדרות לא נטענו, רעננו את הדף"); return discForm(users.find((u) => u.id === id), dRows(id)); }
       try {
         if (b.dataset.act === "pw") { const p = prompt("סיסמה חדשה (8 תווים לפחות)"); if (!p) return; await callAdmin({ action: "update", id, password: p }); }
         else if (b.dataset.act === "apon" || b.dataset.act === "apoff") { const { error } = await sb.rpc("set_can_approve", { p_user: id, p_on: b.dataset.act === "apon" }); if (error) throw error; if (id === me.id) me.can_approve = b.dataset.act === "apon"; }
