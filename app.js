@@ -85,6 +85,7 @@ const lineUnits = (it, l) => (Number(l.packs) || 0) * (Number(it?.pack_qty) || 0
 /* ---------- auth ---------- */
 async function boot() {
   if (!cfg.url) { view.innerHTML = `<div class="empty">חסרה הגדרת שרת</div>`; return; }
+  const eta = location.hash.match(/^#eta\/([0-9a-f-]{36})$/i); if (eta) return showEta(eta[1]); // הספק קובע מועד, בלי משתמש
   const { data } = await sb.auth.getSession();
   if (!data.session) return showLogin();
   const { data: row, error } = await sb.from("app_users").select("*").eq("id", data.session.user.id).single();
@@ -170,17 +171,19 @@ function buildNav() {
   if (me.role === "agent" || isStaff()) links.push(["#notes", isStaff() ? "הערות סוכנים" : "הערות למשרד"]);
   if (isStaff()) links.push(["#approve", "לאישור"], ["#picking", "ליקוט"], ["#goods", "קבלת סחורה"], ["#shelf", "מחסן"], ["#invoices", "אישור חשבוניות"], ["#routes", "קווים"]);
   if (isStaff() || me.role === "agent" || me.role === "customer") links.push(["#receipts", me.role === "customer" ? "הקבלות שלי" : "קבלות"]);
+  if (isStaff() || me.role === "agent") links.push(["#credits", "זיכויים"]);
   if (isStaff()) links.push(["#promos", "מבצעים"]);
   if (me.role === "admin") links.push(["#profit", "רווחיות"]);
   if (me.role === "admin") links.push(["#users", "משתמשים"]);
-  $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${ico(h.slice(1))}<span class="nl">${t}</span>${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#goods" && isStaff() ? ' <span class="badge" id="newN" title="מוצרים חדשים לפתיחה" hidden></span>' : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : ""}</a>`).join("");
+  $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" data-h="${h}">${ico(h.slice(1))}<span class="nl">${t}</span>${h === "#approve" ? ' <span class="badge" id="pendN" hidden></span>' : h === "#goods" ? `${isStaff() ? ' <span class="badge" id="newN" title="מוצרים חדשים לפתיחה" hidden></span>' : ""} <span class="badge" id="inN" title="עדכונים במה שצפוי להגיע" hidden></span>` : h === "#notes" && isStaff() ? ' <span class="badge" id="noteN" hidden></span>' : h === "#credits" && isStaff() ? ' <span class="badge" id="crN" title="זיכויים שמחכים לאישור" hidden></span>' : ""}</a>`).join("");
   if (links.length > 4) { // בטלפון: כפתור שפותח את כל המסכים במקום לגלול הצידה
     $("#nav").insertAdjacentHTML("afterbegin", `<button type="button" id="navAll" aria-expanded="false">☰ תפריט</button>`);
     const open = (v) => { $("#nav").classList.toggle("open", v); $("#navAll").setAttribute("aria-expanded", v); $("#navAll").textContent = v ? "✕ סגירה" : "☰ תפריט"; };
     $("#navAll").onclick = () => open(!$("#nav").classList.contains("open"));
     $("#nav").onclick = (e) => { if (e.target.closest("a")) open(false); };
   }
-  if (isStaff()) { refreshPending(); refreshNotes(); refreshNewItems(); }
+  if (isStaff()) { refreshPending(); refreshNotes(); refreshNewItems(); refreshCredits(); setInterval(refreshCredits, 60000); }
+  if (canReceive()) { watchIncoming(); setInterval(watchIncoming, 60000); }
   if (me.role === "admin") { $("#palBtn").hidden = false; $("#palBtn").onclick = openPal; }
   if (me.role === "driver") { const g = $("#gs"); if (g) g.parentNode.style.display = "none"; } else setupGlobalSearch();
   $("#palBtn").innerHTML = ico("palette"); $("#themeBtn").innerHTML = ico(document.body.classList.contains("dark") ? "sun" : "moon");
@@ -208,11 +211,12 @@ function route() {
   if (h === "#reset") return showReset();
   if (h.startsWith("#pick/")) { window.scrollTo(0, 0); return showPick(Number(h.split("/")[1])); }
   if (h.startsWith("#routes/")) { window.scrollTo(0, 0); return showRoute(Number(h.split("/")[1])); }
+  if (h.startsWith("#goods-po/")) { window.scrollTo(0, 0); return showPo(Number(h.split("/")[1])); }
   if (h.startsWith("#goods/")) { window.scrollTo(0, 0); return showReceive(Number(h.split("/")[1])); }
   if (h.startsWith("#doc/")) { window.scrollTo(0, 0); return showDoc(Number(h.split("/")[1])); }
   if (h.startsWith("#order/")) return showOrder(Number(h.split("/")[1]));
   window.scrollTo(0, 0);
-  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#goods": showGoods, "#goods-returns": showReturns, "#goods-rules": showRules, "#goods-new": showNewItems, "#goods-hash": showGoodsHash, "#shelf": showShelf, "#day": showDay, "#routes": showRoutes, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#receipts": showReceipts, "#profit": showProfit, "#cart": showCart }[h] || showHome)();
+  ({ "#home": showHome, "#catalog": showCatalog, "#orders": showOrders, "#approve": showApprove, "#picking": showPicking, "#goods": showGoods, "#goods-in": showIncoming, "#goods-orders": showPos, "#goods-late": showLate, "#goods-po": () => showPo(null), "#goods-returns": showReturns, "#goods-rules": showRules, "#goods-new": showNewItems, "#goods-hash": showGoodsHash, "#shelf": showShelf, "#day": showDay, "#routes": showRoutes, "#invoices": showInvoices, "#docs": showDocs, "#notes": showNotes, "#export": showInvoices, "#users": showUsers, "#promos": showPromos, "#receipts": showReceipts, "#receipts-money": showMoney, "#credits": showCredits, "#credits-report": showCreditReport, "#profit": showProfit, "#cart": showCart }[h] || showHome)();
 }
 function showReset() {
   view.innerHTML = `<form class="login card" id="rf"><h1>סיסמה חדשה</h1>
@@ -459,7 +463,7 @@ async function showReceipts() {
   if (!(isStaff() || me.role === "agent" || me.role === "customer")) return showHome();
   view.onclick = null; view.onchange = null; view.oninput = null;
   const canNew = isStaff() || me.role === "agent";
-  view.innerHTML = `<div class="row"><h1 class="grow">${me.role === "customer" ? "הקבלות שלי" : "קבלות"}</h1>${canNew ? `<button class="pri" id="rnew">+ קבלה חדשה</button>` : ""}${isStaff() ? `<button id="rexp">ייצוא מאושרות לחשבשבת (CSV)</button>` : ""}</div>
+  view.innerHTML = `<div class="row"><h1 class="grow">${me.role === "customer" ? "הקבלות שלי" : "קבלות"}</h1>${canNew ? `<button class="pri" id="rnew">+ קבלה חדשה</button>` : ""}${isStaff() ? `<button id="rexp">ייצוא מאושרות לחשבשבת (CSV)</button>` : ""}</div>${rcTabs("#receipts")}
     <div id="rform"></div>
     <div class="row" style="margin:6px 0 10px"><select id="rst" style="max-width:200px"><option value="">כל הסטטוסים</option>${Object.keys(RC_ST).map((x) => `<option>${x}</option>`).join("")}</select><input id="rq" placeholder="חיפוש לקוח" style="max-width:260px"></div>
     <div class="card" id="rlist"><div class="sk"><i></i><i></i><i></i></div></div>`;
@@ -471,10 +475,10 @@ async function showReceipts() {
   };
   const cname = (a) => customers.find((c) => c.account === a)?.name || a;
   const how = (r) => [r.cash > 0 ? `מזומן ₪${money(r.cash)}` : "", (r.checks || []).length ? `${r.checks.length} שיקים ₪${money(r.checks_total)}` : "", r.transfer_amount > 0 ? `העברה ₪${money(r.transfer_amount)}` : ""].filter(Boolean).join(" · ");
-  const draw = () => {
+  const draw = () => { if (!$("#rst")) return;
     const st = $("#rst").value, w = $("#rq").value.trim(), hit = new Set(w ? custFind(w).map((c) => c.account) : []);
     const rs = all.filter((r) => (!st || r.status === st) && (!w || hit.has(r.account)));
-    $("#rlist").innerHTML = rs.length ? `<table><thead><tr><th>#</th><th>תאריך</th><th>לקוח</th><th>אמצעי תשלום</th><th class="num">סה"כ</th><th>סטטוס</th><th>קבלה בחשבשבת</th>${isStaff() ? "<th></th>" : ""}</tr></thead><tbody>${rs.map((r) => `<tr><td>${r.id}</td><td>${dmy(r.receipt_date)}</td><td>${esc(cname(r.account))}</td><td>${esc(how(r))}</td><td class="num"><b>${money(r.total)}</b></td><td><span class="st ${RC_ST[r.status]}">${r.status}</span>${r.reject_reason ? `<div class="mut">${esc(r.reject_reason)}</div>` : ""}</td><td>${esc(r.hash_no || "")}</td>${isStaff() ? `<td class="nowrap">${r.status === "ממתין לאישור" ? `<button class="pri" data-ok="${r.id}">אישור</button> <button data-no="${r.id}">דחייה</button>` : r.status === "מאושר" ? `<button data-hn="${r.id}">נקלט – מספר קבלה</button>` : ""} <button data-pr="${r.id}">הדפסה</button></td>` : ""}</tr>`).join("")}</tbody></table>` : `<div class="empty">אין קבלות</div>`;
+    $("#rlist").innerHTML = rs.length ? `<table><thead><tr><th>#</th><th>תאריך</th><th>לקוח</th><th>אמצעי תשלום</th><th class="num">סה"כ</th><th>סטטוס</th><th>קבלה בחשבשבת</th>${canNew ? "<th></th>" : ""}</tr></thead><tbody>${rs.map((r) => `<tr><td>${r.id}</td><td>${dmy(r.receipt_date)}</td><td>${esc(cname(r.account))}</td><td>${esc(how(r))}</td><td class="num"><b>${money(r.total)}</b></td><td><span class="st ${RC_ST[r.status]}">${r.status}</span>${r.reject_reason ? `<div class="mut">${esc(r.reject_reason)}</div>` : ""}</td><td>${esc(r.hash_no || "")}</td>${canNew ? `<td class="nowrap">${isStaff() && r.status === "ממתין לאישור" ? `<button class="pri" data-ok="${r.id}">אישור</button> ${r.handover_id ? "" : `<button data-no="${r.id}">דחייה</button>`}` : isStaff() && r.status === "מאושר" ? `<button data-hn="${r.id}">נקלט – מספר קבלה</button>` : ""} ${r.status === "נדחה" ? "" : `<button data-snd="${r.id}">שליחה ללקוח</button>`} <button data-pr="${r.id}">הדפסה</button></td>` : ""}</tr>`).join("")}</tbody></table>` : `<div class="empty">אין קבלות</div>`;
   };
   $("#rst").onchange = draw; $("#rq").oninput = draw;
   $("#rlist").onclick = async (e) => {
@@ -484,6 +488,7 @@ async function showReceipts() {
     if (b.dataset.no) { const why = prompt("סיבת הדחייה:"); if (why !== null) upd(b.dataset.no, { status: "נדחה", reject_reason: why, approved_by_name: me.full_name || me.email, approved_at: new Date().toISOString() }); }
     if (b.dataset.hn) { const n = prompt("מספר הקבלה שהופקה בחשבשבת:"); if (n) upd(b.dataset.hn, { status: "נקלט", hash_no: n.trim(), hash_at: new Date().toISOString() }); }
     if (b.dataset.pr) printReceipt(all.find((r) => r.id == b.dataset.pr));
+    if (b.dataset.snd) sendReceipt(all.find((r) => r.id == b.dataset.snd));
   };
   if ($("#rexp")) $("#rexp").onclick = () => {
     const rs = all.filter((r) => r.status === "מאושר"); if (!rs.length) return toast("אין קבלות מאושרות לייצוא");
@@ -499,45 +504,175 @@ async function showReceipts() {
   if ($("#rnew")) $("#rnew").onclick = () => receiptForm(load);
   load();
 }
+/* ---------- זיכויים ללקוחות: לא יוצא זיכוי בלי אישור מנהל ---------- */
+const CR_ST = { "ממתין לאישור": "wait", "מאושר": "ok", "יצא": "done", "נדחה": "bad" }, CR_WHY = ["סחורה פגומה", "פג תוקף", "חסר במשלוח", "טעות במחיר", "הלקוח החזיר", "ביטול חשבונית", "אחר"];
+const crCust = (a) => customers.find((c) => c.account === a);
+const crTabs = (on) => isStaff() ? `<div class="row gtabs">${[["#credits", "בקשות ואישורים"], ["#credits-report", "דוח זיכויים"]].map(([h, t]) => `<a class="${h === on ? "on" : ""}" href="${h}">${t}</a>`).join("")}</div>` : "";
+async function refreshCredits() { const { count, error } = await sb.from("credit_requests").select("id", { count: "exact", head: true }).eq("status", "ממתין לאישור"), b = $("#crN"); if (b && !error) { b.hidden = !count; b.textContent = count || ""; } }
+async function showCredits() {
+  if (!(isStaff() || me.role === "agent")) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<div class="row"><h1 class="grow">זיכויים ללקוחות</h1><button class="pri" id="cnew">+ בקשת זיכוי</button></div>${crTabs("#credits")}<div id="cform"></div><div id="cl"><div class="sk"><i></i><i></i></div></div>`;
+  let all = []; const load = async () => { const { data, error } = await sb.from("credit_requests").select("*").order("id", { ascending: false }).limit(400); if (!$("#cl")) return; if (error) { $("#cl").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(error.message)}</div>`; return; } all = data; draw(); if (isStaff()) refreshCredits(); };
+  const month = Date.now() - 30 * 864e5;
+  const card = (c) => { const more = all.filter((x) => x.account === c.account && x.id !== c.id && x.status !== "נדחה" && new Date(x.created_at) > month), dup = c.invoice_no && all.some((x) => x.id !== c.id && x.account === c.account && x.invoice_no === c.invoice_no && x.status !== "נדחה");
+    return `<div class="card" data-c="${c.id}"><div class="row"><b class="grow">${esc(crCust(c.account)?.name || c.account)} · ₪${money(c.net)} לפני מע"מ</b><span class="st ${CR_ST[c.status]}">${c.status === "יצא" ? `יצא, זיכוי ${esc(c.credit_no)}` : c.status}</span></div>
+      <div>${esc(c.reason)}${c.invoice_no ? ` · חשבונית ${esc(c.invoice_no)}` : ` · <span class="warntxt">בלי מספר חשבונית</span>`}${c.note ? ` · ${esc(c.note)}` : ""}</div>
+      ${c.lines.map((l) => `<div class="mut">${esc(l.item_name)}: ${n0(l.units)} יח' × ₪${money(l.price)} = ₪${money(l.units * l.price)}</div>`).join("")}
+      <div class="mut">ביקש ${esc(c.created_by_name)}, ${dmy(ilDay(c.created_at))}${c.decided_by_name ? ` · ${c.status === "נדחה" ? "דחה" : "אישר"} ${esc(c.decided_by_name)}` : ""}</div>
+      ${c.reject_reason ? `<div class="warntxt">נדחה: ${esc(c.reject_reason)}</div>` : ""}
+      ${isStaff() && c.status === "ממתין לאישור" ? `${dup ? `<div class="warntxt">יש כבר זיכוי על אותה חשבונית</div>` : ""}${more.length ? `<div class="warntxt">ללקוח הזה עוד ${more.length === 1 ? "זיכוי אחד" : n0(more.length) + " זיכויים"} ב-30 הימים האחרונים, ₪${money(more.reduce((s, x) => s + Number(x.net), 0))}</div>` : ""}<div class="row"><button class="pri" data-act="approve">אישור הזיכוי</button><button data-act="reject">דחייה</button></div>` : ""}
+      ${isStaff() && c.status === "מאושר" ? `<div class="row"><button class="pri" data-act="issued">הזיכוי יצא בחשבשבת</button></div>` : ""}</div>`; };
+  const draw = () => { $("#cl").innerHTML = [["ממתין לאישור", "מחכים לאישור מנהל"], ["מאושר", "אושרו, צריך להוציא בחשבשבת"], ["יצא", "יצאו"], ["נדחה", "נדחו"]].map(([t, h]) => { const a = all.filter((c) => c.status === t); return a.length ? `<h2>${h} (${a.length})</h2>${a.slice(0, t === "יצא" || t === "נדחה" ? 30 : 400).map(card).join("")}` : ""; }).join("") || `<div class="empty">אין זיכויים</div>`; };
+  $("#cl").onclick = (e) => { const b = e.target.closest("[data-act]"); if (!b) return; const a = b.dataset.act; let t = ""; if (a !== "approve") { t = prompt(a === "reject" ? "למה הזיכוי נדחה?" : "מספר הזיכוי בחשבשבת:"); if (!t?.trim()) return; } busy(b, async () => { await rpc("credit_step", { p_id: Number(b.closest("[data-c]").dataset.c), p_act: a, p_text: t }); toast(a === "approve" ? "הזיכוי אושר" : a === "reject" ? "הזיכוי נדחה" : "נרשם"); load(); }); };
+  $("#cnew").onclick = () => creditForm(load); load();
+}
+function creditForm(after) {
+  const box = $("#cform"); if (box.innerHTML) { box.innerHTML = ""; return; } let ls = [], it = null, prices = {};
+  box.innerHTML = `<form class="card gform" id="cf"><h2>בקשת זיכוי</h2><div class="grid2"><label>לקוח<select id="cc" required><option value="">בחרו לקוח…</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}</option>`).join("")}</select></label><label>מספר חשבונית<input id="ci"></label><label>סיבה<select id="cw" required><option value="">בחרו סיבה…</option>${CR_WHY.map((w) => `<option>${w}</option>`).join("")}</select></label><label>פירוט<input id="cn"></label></div><div id="cls"></div><div id="cip"></div><div class="grid2"><label>יחידות<input id="cu" inputmode="decimal"></label><label>מחיר ליחידה לפני מע"מ<input id="cp" inputmode="decimal"></label></div><button type="button" id="cadd">הוספת פריט</button><div class="row" style="margin-top:10px"><button class="pri" id="csend">שליחה לאישור מנהל</button></div></form>`;
+  const pick = itemPicker($("#cip"), (i) => { it = i; if (i) $("#cp").value = prices[i.item_key] ?? (Number(i.price) || ""); });
+  $("#cc").onchange = async () => { prices = {}; const a = $("#cc").value; if (!a) return; try { const d = await loadAll("customer_prices", "item_key,price", (q) => q.eq("customer_account", a).order("item_key")); if ($("#cc")?.value === a) { prices = Object.fromEntries(d.map((x) => [x.item_key, Number(x.price)])); if (it) $("#cp").value = prices[it.item_key] ?? $("#cp").value; } } catch { toast("המחירון של הלקוח לא נטען, לבדוק את המחיר"); } };
+  const draw = () => { $("#cls").innerHTML = ls.map((l, n) => `<div class="row poli"><span class="grow">${esc(l.item_name)}<div class="mut">${n0(l.units)} יח' × ₪${money(l.price)}</div></span><b>₪${money(l.units * l.price)}</b><button type="button" data-rm="${n}">הסרה</button></div>`).join("") + (ls.length ? `<b>סה"כ ₪${money(ls.reduce((s, l) => s + l.units * l.price, 0))} לפני מע"מ</b>` : ""); };
+  $("#cls").onclick = (e) => { const b = e.target.closest("[data-rm]"); if (b) { ls.splice(b.dataset.rm, 1); draw(); } };
+  const add = () => { const u = numIn($("#cu").value), p = numIn($("#cp").value); if (!pick.input.value.trim()) throw new Error("צריך לבחור פריט"); if (!(u > 0) || !(p > 0)) throw new Error("צריך לרשום כמות ומחיר"); ls.push({ item_key: it?.item_key || "", item_name: pick.input.value.trim(), units: u, price: p }); it = null; pick.input.value = $("#cu").value = $("#cp").value = ""; draw(); };
+  $("#cadd").onclick = () => { try { add(); } catch (e) { rpcErr(e); } };
+  $("#cf").onsubmit = (e) => { e.preventDefault(); busy($("#csend"), async () => { if (pick.input.value.trim()) add(); await rpc("credit_ask", { p: { account: $("#cc").value, invoice_no: $("#ci").value, reason: $("#cw").value, note: $("#cn").value, lines: ls } }); toast("הבקשה נשלחה לאישור מנהל"); box.innerHTML = ""; after(); }); };
+}
+async function showCreditReport() { // דוח יומי וחודשי
+  if (!isStaff()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null; const today = ilDay(new Date()); let mode = "day";
+  view.innerHTML = `<h1>דוח זיכויים</h1>${crTabs("#credits-report")}<div class="row noprint"><button class="crm on" data-m="day">יומי</button><button class="crm" data-m="month">חודשי</button><input type="date" id="cd" value="${today}" max="${today}" style="max-width:180px"><button id="cwa">שליחה בוואטסאפ</button><button id="cpr">הדפסה</button></div><div id="crep"></div>`;
+  let txt = "", seq = 0; const agents = Object.fromEntries(((await sb.from("agents").select("agent_no,name")).data || []).map((a) => [a.agent_no, a.name])); if (!$("#crep")) return;
+  const load = async () => {
+    const my = ++seq, d = $("#cd").value || today, m = mode === "month", from = m ? d.slice(0, 8) + "01" : d, to = m ? new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)).toISOString().slice(0, 10) : d; $("#crep").innerHTML = `<div class="sk"><i></i><i></i></div>`;
+    let rq, hs; try { // יום בישראל: מושכים יום לכל צד ומסננים לפי התאריך המקומי
+      const lo = new Date(new Date(from) - 864e5).toISOString(), hi = new Date(+new Date(to) + 2 * 864e5).toISOString();
+      [rq, hs] = await Promise.all([loadAll("credit_requests", "*", (q) => q.gte("created_at", lo).lt("created_at", hi).order("id")), loadAll("customer_docs", "id,account,doc_no,doc_date,net,total", (q) => q.eq("kind", "credit").gte("doc_date", from).lte("doc_date", to).order("id"))]);
+      if (hs.length) { const { data, error } = await sb.from("credit_requests").select("credit_no").in("credit_no", hs.map((x) => x.doc_no)); if (error) throw error; const ok = new Set(data.map((x) => x.credit_no)); hs = hs.filter((x) => !ok.has(x.doc_no)); }
+    } catch (e) { if (my === seq && $("#crep")) $("#crep").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`; return; } if (my !== seq || !$("#crep")) return;
+    rq = rq.filter((c) => { const x = ilDay(c.created_at); return x >= from && x <= to; });
+    const live = rq.filter((c) => c.status !== "נדחה"), sum = (a) => a.reduce((s, c) => s + Number(c.net), 0), by = (f) => Object.entries(live.reduce((o, c) => { const k = f(c); (o[k] ||= []).push(c); return o; }, {})).sort((a, b) => sum(b[1]) - sum(a[1])), name = (c) => crCust(c.account)?.name || c.account, ag = (c) => { const n = crCust(c.account)?.agent_no; return n == null ? "בלי סוכן" : agents[n] || "סוכן " + n; };
+    const title = m ? `חודש ${from.slice(5, 7)}/${from.slice(0, 4)}` : dmy(d), tbl = (t, f) => { const a = by(f); return a.length ? `<h2>${t}</h2><table><thead><tr><th></th><th class="num">זיכויים</th><th class="num">סכום לפני מע"מ</th></tr></thead><tbody>${a.map(([k, x]) => `<tr><td>${esc(k)}</td><td class="n">${x.length}</td><td class="n">₪${money(sum(x))}</td></tr>`).join("")}</tbody></table>` : ""; };
+    const cnt = (s) => rq.filter((c) => c.status === s);
+    $("#crep").innerHTML = `<h2>${title}</h2><div class="crk">${[["סך הזיכויים", `₪${money(sum(live))}`], ["מחכים לאישור", cnt("ממתין לאישור").length], ["אושרו ולא יצאו", cnt("מאושר").length], ["יצאו", cnt("יצא").length], ["נדחו", cnt("נדחה").length]].map(([t, v]) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div></div>`).join("")}</div>
+      ${hs.length ? `<div class="card"><h2 class="warntxt">יצאו בחשבשבת בלי אישור באפליקציה (${hs.length})</h2>${hs.map((x) => `<div>${esc(name(x))} · זיכוי ${esc(x.doc_no)} · ${dmy(x.doc_date)} · ₪${money(x.net ?? x.total)}${x.net == null ? ' כולל מע"מ' : ""}</div>`).join("")}</div>` : ""}
+      ${tbl("לפי סוכן", ag)}${tbl("לפי לקוח", name)}${tbl("לפי סיבה", (c) => c.reason)}${rq.length ? `<h2>הפירוט</h2><table><thead><tr><th>תאריך</th><th>לקוח</th><th>חשבונית</th><th>סיבה</th><th>פריטים</th><th class="num">סכום</th><th>מצב</th></tr></thead><tbody>${rq.map((c) => `<tr><td>${dmy(ilDay(c.created_at))}</td><td>${esc(name(c))}</td><td>${esc(c.invoice_no)}</td><td>${esc(c.reason)}</td><td>${c.lines.map((l) => esc(l.item_name) + " × " + n0(l.units)).join("<br>")}</td><td class="n">₪${money(c.net)}</td><td>${c.status}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">אין זיכויים ${m ? "בחודש הזה" : "ביום הזה"}</div>`}`;
+    txt = [`דוח זיכויים ${title}`, `סה"כ ₪${money(sum(live))} לפני מע"מ, ${live.length} זיכויים`, `מחכים לאישור: ${cnt("ממתין לאישור").length}, אושרו ולא יצאו: ${cnt("מאושר").length}, יצאו: ${cnt("יצא").length}, נדחו: ${cnt("נדחה").length}`, ...(hs.length ? [`יצאו בלי אישור: ${hs.length}`] : []), ...(m ? by(name).slice(0, 15).map(([k, x]) => `- ${k}: ₪${money(sum(x))}`) : rq.map((c) => `- ${name(c)}: ₪${money(c.net)}, ${c.reason}, ${c.status}`))].join("\n");
+  };
+  view.onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; mode = b.dataset.m; view.querySelectorAll("[data-m]").forEach((x) => x.classList.toggle("on", x === b)); load(); };
+  $("#cd").onchange = load; $("#cwa").onclick = () => txt && window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank", "noopener"); $("#cpr").onclick = () => window.print(); load();
+}
+/* קבלה זמנית: מצלמים את השיק ורושמים רק סכום ותאריך. שאר הפרטים נקראים מהצילום במשרד */
 function receiptForm(after) {
   const box = $("#rform"); if (box.innerHTML) { box.innerHTML = ""; return; }
-  const today = new Date().toISOString().slice(0, 10);
-  box.innerHTML = `<div class="card"><h2>קבלה חדשה</h2>
+  const today = ilDay(new Date()); let chk = [];
+  box.innerHTML = `<div class="card"><h2>קבלה חדשה</h2>${webviewNote()}
     <div class="pform">
       <label>לקוח<select id="rc"><option value="">בחרו לקוח…</option>${customers.map((c) => `<option value="${esc(c.account)}">${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label>
       <label>תאריך<input type="date" id="rd" value="${today}"></label>
       <label>מזומן (₪)<input id="rcash" inputmode="decimal" placeholder="0"></label>
-      <label>העברה בנקאית (₪)<input id="rtr" inputmode="decimal" placeholder="0"></label>
-      <label>אסמכתת העברה<input id="rtref"></label>
-      <label>תאריך העברה<input type="date" id="rtd"></label>
     </div>
-    <h3 style="margin:8px 0">שיקים</h3>
-    <table class="chk"><thead><tr><th>מס' שיק</th><th>בנק</th><th>סניף</th><th>חשבון</th><th>תאריך פירעון</th><th>סכום</th><th></th></tr></thead><tbody id="rchk"></tbody></table>
-    <button id="raddc" style="margin-top:6px">+ הוספת שיק</button>
+    <h3 style="margin:8px 0">שיקים</h3><div id="rchk"></div>
+    <div class="row">${camBtn("rcam", "צילום שיק")}<button type="button" id="raddc">שיק בלי צילום</button></div>
+    <details style="margin-top:10px"><summary>העברה בנקאית</summary><div class="pform"><label>סכום (₪)<input id="rtr" inputmode="decimal" placeholder="0"></label><label>אסמכתה<input id="rtref"></label><label>תאריך<input type="date" id="rtd"></label></div></details>
     <label style="display:block;margin-top:10px">הערות<input id="rn"></label>
-    <div class="row" style="margin-top:12px"><div class="grow" style="font-size:18px">סה"כ: <b id="rtot">₪0.00</b></div><button class="pri" id="rsave">שמירה ושליחה לאישור</button><button id="rcancel">ביטול</button></div></div>`;
-  const chkRow = () => `<tr><td><input data-c="no"></td><td><input data-c="bank" style="width:60px"></td><td><input data-c="branch" style="width:60px"></td><td><input data-c="acct"></td><td><input type="date" data-c="due"></td><td><input data-c="amount" inputmode="decimal" style="width:90px"></td><td><button data-rm>✕</button></td></tr>`;
-  const num = (v) => Number(String(v || "").replace(/[,₪\s]/g, "")) || 0;
-  const checks = () => [...$("#rchk").rows].map((tr) => Object.fromEntries([...tr.querySelectorAll("[data-c]")].map((i) => [i.dataset.c, i.dataset.c === "amount" ? num(i.value) : i.value.trim()]))).filter((c) => c.amount > 0 || c.no);
-  const tot = () => { const t = num($("#rcash").value) + num($("#rtr").value) + checks().reduce((x, c) => x + c.amount, 0); $("#rtot").textContent = "₪" + money(t); return t; };
-  box.oninput = tot;
-  $("#raddc").onclick = () => { $("#rchk").insertAdjacentHTML("beforeend", chkRow()); };
-  $("#rchk").onclick = (e) => { if (e.target.closest("[data-rm]")) { e.target.closest("tr").remove(); tot(); } };
+    <div class="row" style="margin-top:12px"><div class="grow" style="font-size:18px">סה"כ: <b id="rtot">₪0.00</b></div><button class="pri" id="rsave">שמירת הקבלה</button><button id="rcancel">ביטול</button></div></div>`;
+  const tot = () => { const t = numIn($("#rcash").value || 0) + numIn($("#rtr").value || 0) + chk.reduce((x, c) => x + (numIn(c.amount) || 0), 0); $("#rtot").textContent = "₪" + money(t || 0); return t; };
+  const draw = () => { $("#rchk").innerHTML = chk.map((c, i) => `<div class="chkc" data-i="${i}">${c.photo ? photoBox([c.photo]) : ""}<label>סכום<input data-c="amount" inputmode="decimal" value="${esc(c.amount)}"></label><label>תאריך פירעון<input type="date" data-c="due" value="${esc(c.due)}"></label>${c.photo ? "" : [["no", "מספר שיק"], ["bank", "בנק"], ["branch", "סניף"], ["acct", "חשבון"]].map(([k, t]) => `<label>${t}<input data-c="${k}" inputmode="numeric" value="${esc(c[k])}"></label>`).join("")}<button type="button" data-rm>הסרה</button></div>`).join(""); fillPhotos($("#rchk"), "checks"); tot(); };
+  const blank = (photo = "") => ({ no: "", bank: "", branch: "", acct: "", due: "", amount: "", photo });
+  box.oninput = (e) => { const k = e.target.dataset?.c; if (k) chk[e.target.closest("[data-i]").dataset.i][k] = e.target.value.trim(); tot(); };
+  $("#raddc").onclick = () => { chk.push(blank()); draw(); };
+  $("#rcam").onchange = async (e) => { const fl = [...e.target.files]; e.target.value = ""; if (!fl.length) return; try { toast("מעלה..."); const ps = await uploadPhotos(me.id, fl, "checks"); if (!$("#rchk")) return; chk.push(...ps.map(blank)); draw(); } catch (x) { rpcErr(x); } };
+  $("#rchk").onclick = (e) => { const b = e.target.closest("[data-rm]"); if (b) { chk.splice(b.closest("[data-i]").dataset.i, 1); draw(); } };
   custCombo($("#rc"));
   $("#rcancel").onclick = () => { box.innerHTML = ""; };
-  $("#rsave").onclick = async () => {
-    const acc = $("#rc").value, t = tot(), ch = checks();
-    if (!acc) return toast("בחרו לקוח"); if (!(t > 0)) return toast("הקלידו סכום");
-    if (ch.some((c) => !c.no || !c.amount || !c.due)) return toast("בכל שיק צריך מספר, תאריך פירעון וסכום");
-    if (num($("#rtr").value) > 0 && !$("#rtref").value.trim()) return toast("הקלידו אסמכתת העברה");
+  $("#rsave").onclick = (e) => busy(e.target, async () => {
+    const acc = $("#rc").value, cash = numIn($("#rcash").value || 0), tr = numIn($("#rtr").value || 0), ch = chk.map((c) => ({ ...c, amount: numIn(c.amount) }));
+    if (!acc) throw new Error("בחרו לקוח"); if (!(cash >= 0) || !(tr >= 0)) throw new Error("הסכום לא תקין");
+    if (ch.some((c) => !(c.amount > 0) || !c.due)) throw new Error("בכל שיק צריך סכום ותאריך פירעון");
+    if (ch.some((c) => !c.photo && !c.no)) throw new Error("צריך לצלם את השיק או לרשום את המספר שלו");
+    const sum = ch.reduce((x, c) => x + c.amount, 0), t = cash + tr + sum; if (!(t > 0)) throw new Error("הקלידו סכום");
+    if (tr > 0 && !$("#rtref").value.trim()) throw new Error("הקלידו אסמכתת העברה");
     const c = customers.find((x) => x.account === acc);
-    const row = { account: acc, agent_no: c?.agent_no ?? me.agent_no ?? null, created_by_name: me.full_name || me.email, receipt_date: $("#rd").value, cash: num($("#rcash").value), transfer_amount: num($("#rtr").value), transfer_ref: $("#rtref").value.trim(), transfer_date: $("#rtd").value || null, checks: ch, checks_total: ch.reduce((x, k) => x + k.amount, 0), total: t, notes: $("#rn").value.trim() };
-    $("#rsave").disabled = true;
-    const { data, error } = await sb.from("receipts").insert(row).select().single();
-    $("#rsave").disabled = false;
-    if (error) return toast("השמירה נכשלה: " + error.message);
-    box.innerHTML = ""; toast("הקבלה נשמרה ונשלחה לאישור ✔"); printReceipt(data); after();
+    const { data, error } = await sb.from("receipts").insert({ account: acc, agent_no: c?.agent_no ?? me.agent_no ?? null, created_by_name: me.full_name || me.email, receipt_date: $("#rd").value, cash, transfer_amount: tr, transfer_ref: $("#rtref").value.trim(), transfer_date: $("#rtd").value || null, checks: ch, checks_total: sum, total: t, notes: $("#rn").value.trim() }).select().single();
+    if (error) throw new Error("השמירה נכשלה: " + error.message);
+    box.innerHTML = ""; toast("הקבלה נשמרה"); after(); sendReceipt(data);
+  });
+}
+/* שליחה ללקוח: נפתח וואטסאפ או מייל עם הנוסח, והסוכן לוחץ שליחה */
+function receiptText(r) {
+  const c = customers.find((x) => x.account === r.account);
+  return [r.hash_no ? `קבלה מס' ${r.hash_no}` : `קבלה זמנית מס' ${r.id}`, `עינבר שיווק והפצה בע"מ`, `התקבל מ: ${c?.name || r.account}`, `תאריך: ${dmy(r.receipt_date)}`,
+    ...(r.cash > 0 ? [`מזומן: ₪${money(r.cash)}`] : []), ...(r.checks || []).map((k) => `שיק${k.no ? " " + k.no : ""} לתאריך ${dmy(k.due)}: ₪${money(k.amount)}`), ...(r.transfer_amount > 0 ? [`העברה בנקאית: ₪${money(r.transfer_amount)}`] : []),
+    `סה"כ: ₪${money(r.total)}`, ...(r.hash_no ? [] : ["זו קבלה זמנית. הקבלה הרשמית תישלח מהמשרד."])].join("\n");
+}
+async function sendReceipt(r) {
+  const c = customers.find((x) => x.account === r.account), txt = receiptText(r), mob = ((c?.phone || "").replace(/[-\s]/g, "").match(/(?:\+?972|0)5\d{8}/) || [""])[0];
+  const box = $("#rform"); if (!box) return; box.oninput = null;
+  box.innerHTML = `<div class="card"><h2>שליחת הקבלה ל${esc(c?.name || r.account)}</h2><pre class="rtxt">${esc(txt)}</pre><div class="pform"><label>נייד<input id="spn" inputmode="tel" value="${esc(mob)}"></label><label>מייל<input id="sem" type="email" dir="ltr"></label></div>
+    <div class="row"><button class="pri" id="swa">שליחה בוואטסאפ</button><button id="sml">שליחה במייל</button><button id="scl">סגירה</button></div></div>`;
+  box.scrollIntoView({ block: "start" });
+  $("#swa").onclick = () => waOpen($("#spn").value, txt);
+  $("#sml").onclick = () => { if (!$("#sem").value.trim()) return toast("צריך לרשום מייל"); location.href = `mailto:${encodeURIComponent($("#sem").value.trim())}?subject=${encodeURIComponent(txt.split("\n")[0] + " - עינבר")}&body=${encodeURIComponent(txt.replace(/\n/g, "\r\n"))}`; };
+  $("#scl").onclick = () => { box.innerHTML = ""; };
+  const { data } = await sb.from("customers").select("email").eq("account", r.account).maybeSingle(); if (data?.email && $("#sem") && !$("#sem").value) $("#sem").value = data.email;
+}
+/* ---------- הכסף: אצל כל סוכן, ספירה במשרד, קבלה רשמית, בנק ---------- */
+const chks = (n) => (Number(n) === 1 ? "שיק אחד" : `${n0(n)} שיקים`);
+const rcTabs = (on) => isStaff() || me.role === "agent" ? `<div class="row gtabs">${[["#receipts", "קבלות"], ["#receipts-money", me.role === "agent" ? "הכסף שאצלי" : "כסף אצל סוכנים"]].map(([h, t]) => `<a class="${h === on ? "on" : ""}" href="${h}">${t}</a>`).join("")}</div>` : "";
+async function showMoney() {
+  if (!(isStaff() || me.role === "agent")) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<h1>${me.role === "agent" ? "הכסף שאצלי" : "כסף אצל סוכנים"}</h1>${rcTabs("#receipts-money")}<div id="mon"><div class="sk"><i></i><i></i></div></div>`;
+  const nm = (a) => customers.find((c) => c.account === a)?.name || a, sm = (a, f) => a.reduce((s, r) => s + Number(f(r)), 0), nc = (a) => sm(a, (r) => r.checks.length);
+  const line = (r) => `<div class="row poli"><span class="grow">${esc(nm(r.account))} · ${dmy(r.receipt_date)}<div class="mut">${[r.cash > 0 ? `מזומן ₪${money(r.cash)}` : "", ...r.checks.map((k) => `שיק לתאריך ${dmy(k.due)} ₪${money(k.amount)}`)].filter(Boolean).join(" · ")}</div></span>${photoBox(r.checks.map((k) => k.photo).filter(Boolean))}</div>`;
+  const kpis = (c, n, k) => `<div class="crk">${[["מזומן", `₪${money(c)}`], ["שיקים", n0(n)], ["סכום השיקים", `₪${money(k)}`], ["סך הכול", `₪${money(Number(c) + Number(k))}`]].map(([t, v]) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div></div>`).join("")}</div>`;
+  let rs = [], hs = [], ds = [];
+  const load = async () => {
+    try {
+      [rs, hs, ds] = await Promise.all([loadAll("receipts", "*", (q) => q.eq("before_tracking", false).not("holder", "is", null).neq("status", "נדחה").is("deposit_id", null).order("id")), sb.from("cash_handovers").select("*").order("id", { ascending: false }).limit(100).then((x) => { if (x.error) throw x.error; return x.data; }), isStaff() ? sb.from("bank_deposits").select("*").order("id", { ascending: false }).limit(20).then((x) => { if (x.error) throw x.error; return x.data; }) : []]);
+    } catch (e) { if ($("#mon")) $("#mon").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`; return; }
+    if ($("#mon")) draw();
   };
+  const draw = () => {
+    const open = rs.filter((r) => !r.handover_id), by = Object.entries(open.reduce((o, r) => { (o[r.holder] ||= []).push(r); return o; }, {})).sort((a, b) => sm(b[1], (r) => r.cash) + sm(b[1], (r) => r.checks_total) - sm(a[1], (r) => r.cash) - sm(a[1], (r) => r.checks_total));
+    const wait = hs.filter((h) => !h.received_at), hist = hs.filter((h) => h.received_at).slice(0, 20), H = new Map(hs.map((h) => [h.id, h]));
+    if (me.role === "agent") {
+      const my = open.filter((r) => r.holder === me.id), w = wait.filter((h) => h.holder === me.id);
+      $("#mon").innerHTML = kpis(sm(my, (r) => r.cash), nc(my), sm(my, (r) => r.checks_total)) + (my.length ? `<div class="card">${my.map(line).join("")}<div class="row" style="margin-top:10px"><button class="pri" data-rep="${me.id}">הגעתי למשרד, שליחת הדוח</button></div></div>` : `<div class="empty">אין אצלך כסף למסירה</div>`)
+        + w.map((h) => `<div class="card">דוח ${h.id} נשלח למשרד, ${dmy(ilDay(h.created_at))} · ₪${money(Number(h.exp_cash) + Number(h.exp_checks))}<div class="mut">מחכה לספירה במשרד</div></div>`).join("") + (hist.length ? `<h2>דוחות קודמים</h2>${hist.filter((h) => h.holder === me.id).map(hrow).join("")}` : "");
+    } else {
+      const inOff = rs.filter((r) => r.handover_id && (H.get(r.handover_id)?.received_at || !H.has(r.handover_id))), toHash = inOff.filter((r) => r.status === "מאושר"), toBank = inOff.filter((r) => r.status === "נקלט");
+      $("#mon").innerHTML = `<div class="row noprint"><button id="mwa">שליחת הדוח בוואטסאפ</button><button id="mpr">הדפסה</button></div><h2>אצל הסוכנים עכשיו</h2>
+        ${by.length ? `<table><thead><tr><th>סוכן</th><th class="num">מזומן</th><th class="num">שיקים</th><th class="num">סכום השיקים</th><th class="num">סך הכול</th><th>הקבלה הישנה ביותר</th></tr></thead><tbody>${by.map(([, a]) => `<tr><td><b>${esc(a[0].holder_name)}</b></td><td class="n">₪${money(sm(a, (r) => r.cash))}</td><td class="n">${nc(a)}</td><td class="n">₪${money(sm(a, (r) => r.checks_total))}</td><td class="n"><b>₪${money(sm(a, (r) => r.cash) + sm(a, (r) => r.checks_total))}</b></td><td>${dmy(a.map((r) => r.receipt_date).sort()[0])}</td></tr>`).join("")}</tbody><tfoot><tr><td><b>סך הכול</b></td><td class="n">₪${money(sm(open, (r) => r.cash))}</td><td class="n">${nc(open)}</td><td class="n">₪${money(sm(open, (r) => r.checks_total))}</td><td class="n"><b>₪${money(sm(open, (r) => r.cash) + sm(open, (r) => r.checks_total))}</b></td><td></td></tr></tfoot></table>
+          ${by.map(([h, a]) => `<details class="card noprint"><summary>${esc(a[0].holder_name)}: פירוט</summary>${a.map(line).join("")}<div class="row" style="margin-top:8px"><button data-rep="${h}">הכסף הגיע למשרד בלי דוח</button></div></details>`).join("")}` : `<div class="empty">אין כסף אצל סוכנים</div>`}
+        ${wait.length ? `<h2>הגיעו למשרד, צריך לספור (${wait.length})</h2>${wait.map((h) => `<form class="card" data-cnt="${h.id}"><b>${esc(h.holder_name)} · דוח ${h.id} · ${dmy(ilDay(h.created_at))}</b>${kpis(h.exp_cash, h.exp_checks_n, h.exp_checks)}<details><summary>הקבלות בדוח</summary>${rs.filter((r) => r.handover_id === h.id).map(line).join("")}</details>
+          <div class="pform"><label>מזומן שנספר (₪)<input name="c" inputmode="decimal" required></label><label>כמה שיקים<input name="n" inputmode="numeric" required></label><label>סכום השיקים (₪)<input name="k" inputmode="decimal" required></label><label>אם יש הפרש, למה<input name="t"></label></div><div class="warntxt" data-diff></div><div class="row"><button class="pri">הכסף נספר והתקבל</button><button type="button" data-back="${h.id}">החזרת הדוח לסוכן</button></div></form>`).join("")}` : ""}
+        ${toHash.length ? `<h2>להפיק קבלה בחשבשבת (${toHash.length})</h2>${toHash.map((r) => `<div class="card" data-r="${r.id}"><div class="row"><b class="grow">${esc(nm(r.account))} · ₪${money(r.total)}</b><span class="mut">${esc(r.holder_name)}, ${dmy(r.receipt_date)}</span></div>${r.cash > 0 ? `<div>מזומן ₪${money(r.cash)}</div>` : ""}${r.checks.map((k, i) => `<div class="chkc" data-k="${i}">${k.photo ? photoBox([k.photo]) : ""}<div>₪${money(k.amount)}<div class="mut">לתאריך ${dmy(k.due)}</div></div>${[["no", "מספר שיק"], ["bank", "בנק"], ["branch", "סניף"], ["acct", "חשבון"]].map(([f, t]) => `<label>${t}<input data-f="${f}" inputmode="numeric" value="${esc(k[f] || "")}"></label>`).join("")}</div>`).join("")}
+          <div class="row">${r.checks.length ? `<button data-sv="${r.id}">שמירת פרטי השיקים</button>` : ""}<button class="pri" data-hn="${r.id}">הקבלה הופקה</button></div></div>`).join("")}` : ""}
+        ${toBank.length ? `<h2>מוכן לבנק (${toBank.length})</h2><form class="card" id="bk">${kpis(sm(toBank, (r) => r.cash), nc(toBank), sm(toBank, (r) => r.checks_total))}${toBank.map((r) => `<label class="ck"><input type="checkbox" value="${r.id}" checked>${esc(nm(r.account))} · קבלה ${esc(r.hash_no)} · ₪${money(Number(r.cash) + Number(r.checks_total))}</label>`).join("")}<div class="pform"><label>תאריך הפקדה<input type="date" name="d" value="${ilDay(new Date())}" required></label><label>מזומן שהופקד בפועל (₪)<input name="c" inputmode="decimal" required></label><label>אסמכתה<input name="f"></label></div><div class="row"><b class="grow" id="bks"></b><button class="pri">הופקד בבנק</button></div></form>` : ""}
+        ${hist.length ? `<h2>דוחות שהתקבלו</h2>${hist.map(hrow).join("")}` : ""}
+        ${ds.length ? `<h2>הפקדות אחרונות</h2>${ds.map((d) => `<div class="card">${dmy(d.deposit_date)} · מזומן ₪${money(d.cash)} · ${chks(d.checks_n)} ₪${money(d.checks)}${d.ref ? ` · אסמכתה ${esc(d.ref)}` : ""} · ${esc(d.created_by_name)}${Number(d.cash) !== Number(d.exp_cash) ? `<div class="warntxt">לפי הקבלות היה אמור להיות מזומן ₪${money(d.exp_cash)}</div>` : ""}</div>`).join("")}` : ""}`;
+      $("#mpr").onclick = () => window.print();
+      $("#mwa").onclick = () => waOpen("", [`כסף אצל סוכנים, ${dmy(ilDay(new Date()))}`, ...by.map(([, a]) => `${a[0].holder_name}: מזומן ₪${money(sm(a, (r) => r.cash))}, ${chks(nc(a))} ₪${money(sm(a, (r) => r.checks_total))}`), `סך הכול ₪${money(sm(open, (r) => r.cash) + sm(open, (r) => r.checks_total))}`].join("\n"));
+      if ($("#bk")) { const picked = () => toBank.filter((r) => $("#bk").querySelector(`[value="${r.id}"]`).checked), s = () => { $("#bk").c.value = sm(picked(), (r) => r.cash) || 0; $("#bks").textContent = `להפקדה: מזומן ₪${money(sm(picked(), (r) => r.cash))}, ${chks(nc(picked()))} ₪${money(sm(picked(), (r) => r.checks_total))}`; }; s(); $("#bk").onchange = (e) => { if (e.target.type === "checkbox") s(); };
+        $("#bk").onsubmit = (e) => { e.preventDefault(); const f = e.target; busy(f.querySelector("button.pri"), async () => { const ids = picked().map((r) => r.id); if (!ids.length) throw new Error("צריך לסמן קבלות"); const cash = numIn(f.c.value); if (!(cash >= 0) || cash === null) throw new Error("צריך לרשום כמה מזומן הופקד"); await rpc("receipts_deposit", { p_ids: ids, p_cash: cash, p_date: f.d.value, p_ref: f.f.value }); toast("ההפקדה נרשמה"); load(); }); }; }
+      $("#mon").querySelectorAll("[data-cnt]").forEach((f) => { const h = H.get(Number(f.dataset.cnt)), v = () => [f.c, f.n, f.k].map((i) => (i.value.trim() === "" ? NaN : numIn(i.value)));
+        f.oninput = () => { const [c, n, k] = v(), p = [[c - h.exp_cash, "במזומן ₪", money], [n - h.exp_checks_n, "בשיקים ", n0], [k - h.exp_checks, "בסכום השיקים ₪", money]].filter(([d]) => Math.abs(d) > 0.004); f.querySelector("[data-diff]").textContent = p.map(([d, t, m]) => `${d < 0 ? "חסר" : "יותר"} ${t}${m(Math.abs(d))}`).join(" · "); };
+        f.onsubmit = (e) => { e.preventDefault(); busy(f.querySelector("button.pri"), async () => { const [c, n, k] = v(); if (!(c >= 0) || !Number.isInteger(n) || !(k >= 0)) throw new Error("צריך לרשום כמה התקבל"); await rpc("receipts_count", { p_id: h.id, p_cash: c, p_checks_n: n, p_checks: k, p_note: f.t.value }); toast("הכסף התקבל במשרד"); load(); }); }; });
+    }
+    fillPhotos($("#mon"), "checks");
+  };
+  const hrow = (h) => { const d = Number(h.got_cash) + Number(h.got_checks) - h.exp_cash - h.exp_checks, x = Math.abs(d) > 0.004 || h.got_checks_n !== h.exp_checks_n || h.got_cash !== h.exp_cash; return `<div class="card">${esc(h.holder_name)} · דוח ${h.id} · ${dmy(ilDay(h.received_at))} · מזומן ₪${money(h.got_cash)} · ${chks(h.got_checks_n)} ₪${money(h.got_checks)}<div class="mut">קיבל ${esc(h.received_by_name)}</div>${x ? `<div class="warntxt">לא תאם לדוח: היה אמור להיות מזומן ₪${money(h.exp_cash)}, ${chks(h.exp_checks_n)} ₪${money(h.exp_checks)}. ${esc(h.note)}</div>` : ""}</div>`; };
+  $("#mon").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return; const card = b.closest("[data-r]"), r = card && rs.find((x) => x.id == card.dataset.r);
+    const details = async () => { const ch = r.checks.map((k, i) => ({ ...k, ...Object.fromEntries([...card.querySelectorAll(`[data-k="${i}"] [data-f]`)].map((x) => [x.dataset.f, x.value.trim()])) })); if (JSON.stringify(ch) === JSON.stringify(r.checks)) return; const { error } = await sb.from("receipts").update({ checks: ch }).eq("id", r.id); if (error) throw error; r.checks = ch; };
+    if (b.dataset.rep) { if (confirm(me.role === "agent" ? "לשלוח את הדוח למשרד? הסכום אצלך יתאפס." : "הכסף של הסוכן הגיע למשרד?")) busy(b, async () => { await rpc("receipts_report", { p_holder: b.dataset.rep }); toast(me.role === "agent" ? "הדוח נשלח למשרד" : "עכשיו סופרים את הכסף"); load(); }); }
+    if (b.dataset.back && confirm("להחזיר את הדוח לסוכן?")) busy(b, async () => { await rpc("receipts_count", { p_id: Number(b.dataset.back), p_cash: null, p_checks_n: null, p_checks: null, p_back: true }); toast("הדוח חזר לסוכן"); load(); });
+    if (b.dataset.sv) busy(b, async () => { await details(); toast("נשמר"); });
+    if (b.dataset.hn) { const n = prompt("מספר הקבלה שהופקה בחשבשבת:"); if (n?.trim()) busy(b, async () => { await details(); const { error } = await sb.from("receipts").update({ status: "נקלט", hash_no: n.trim(), hash_at: new Date().toISOString() }).eq("id", r.id); if (error) throw error; toast("נרשם. עכשיו זה מוכן לבנק"); load(); }); }
+  };
+  load();
 }
 function printReceipt(r) {
   if (!r) return;
@@ -551,7 +686,7 @@ function printReceipt(r) {
     <p><b>התקבל מאת:</b> ${esc(c?.name || r.account)} (${esc(r.account)})</p>
     <table><thead><tr><th>אמצעי תשלום</th><th>פרטים</th><th>תאריך</th><th>סכום</th></tr></thead><tbody>
       ${r.cash > 0 ? `<tr><td>מזומן</td><td></td><td>${dmy(r.receipt_date)}</td><td>₪${money(r.cash)}</td></tr>` : ""}
-      ${(r.checks || []).map((k) => `<tr><td>שיק</td><td>מס' ${esc(k.no)} · בנק ${esc(k.bank)} · סניף ${esc(k.branch)} · ח-ן ${esc(k.acct)}</td><td>${k.due ? dmy(k.due) : ""}</td><td>₪${money(k.amount)}</td></tr>`).join("")}
+      ${(r.checks || []).map((k) => `<tr><td>שיק</td><td>${[["מס'", k.no], ["בנק", k.bank], ["סניף", k.branch], ["ח-ן", k.acct]].filter(([, v]) => v).map(([t, v]) => `${t} ${esc(v)}`).join(" · ")}</td><td>${k.due ? dmy(k.due) : ""}</td><td>₪${money(k.amount)}</td></tr>`).join("")}
       ${r.transfer_amount > 0 ? `<tr><td>העברה בנקאית</td><td>אסמכתא ${esc(r.transfer_ref)}</td><td>${r.transfer_date ? dmy(r.transfer_date) : ""}</td><td>₪${money(r.transfer_amount)}</td></tr>` : ""}
     </tbody></table>
     <div class="tot">סה"כ התקבל: <b>₪${money(r.total)}</b></div>
@@ -660,7 +795,7 @@ function showCatalog() {
   const promoN = items.filter((i) => promoOf(i)).length;
   view.innerHTML = `
     <div class="row"><h1 class="grow">קטלוג</h1>
-      <div class="search"><input id="q" placeholder="חיפוש לפי שם, ברקוד או מפתח  ( / )" value="${esc(search)}"></div>
+      <div class="search"><input id="q" placeholder="חיפוש לפי שם, ברקוד או מפתח  ( / )" value="${esc(search)}"></div>${scanBtn("cscan")}
       <select id="sortBy" style="max-width:170px"><option value="name">מיון: שם</option><option value="pa">מחיר: מהזול</option><option value="pd">מחיר: מהיקר</option><option value="cart">בסל קודם</option></select></div>
     <div class="mut" id="cnt" style="margin:-6px 0 10px"></div>
     <div class="cat">
@@ -679,6 +814,7 @@ function showCatalog() {
     if (g) { groupBy = g.dataset.g; try { localStorage.setItem("groupBy", groupBy); } catch {} if (catFilter !== FAV && catFilter !== RECENT) catFilter = ""; return showCatalog(); }
     const b = e.target.closest("button[data-c]"); if (!b) return; catFilter = b.dataset.c; showCatalog(); };
   $("#q").oninput = (e) => { search = e.target.value; renderItems(); };
+  $("#cscan").onclick = () => scanOrder(() => { if ($("#items")) renderItems(); });
   if (!hasBranches()) custCombo($("#pc"));
   if ($("#pc")) $("#pc").onchange = async (e) => { priceCust = e.target.value; try { localStorage.setItem("priceCust", priceCust); } catch {} await loadCustPrices(); renderItems(); renderCartBar(); };
   $("#sortBy").value = sortBy; $("#sortBy").onchange = (e) => { sortBy = e.target.value; renderItems(); };
@@ -778,7 +914,7 @@ function showCart() {
   const { sum } = cartTotals();
   const custSel = !picksCustomer() ? "" : `<label>${hasBranches() ? "סניף" : "לקוח"}<select id="cust"><option value="">${hasBranches() ? "בחרו סניף…" : "בחירת לקוח…"}</option>
       ${customers.map((c) => `<option value="${esc(c.account)}" ${c.account === priceCust ? "selected" : ""}>${esc(c.name)} · ${esc(c.account)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</select></label>`;
-  view.innerHTML = `<h1>סל הזמנה</h1>
+  view.innerHTML = `<div class="row"><h1 class="grow">סל הזמנה</h1>${scanBtn("kscan")}</div>
     ${entries.length ? `<div class="cartlay">
     <aside class="card sendbox">
       ${custSel}
@@ -797,6 +933,7 @@ function showCart() {
       <tr><th colspan="${canDiscount() ? 6 : 5}">סה"כ לפני מע"מ</th><th class="num" data-sum>₪${money(sum)}</th><th></th></tr></tbody></table>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="bad" id="clr">ריקון הסל</button></div></div></div>`
     : `<div class="empty">הסל ריק. <a href="#catalog">לקטלוג</a></div>`}`;
+  $("#kscan").onclick = () => scanOrder(() => { if (location.hash === "#cart") redrawCart(); });
   view.onclick = (e) => { const d = e.target.closest("[data-del]"); if (d) { delete cart[d.dataset.del]; saveCart(); redrawCart(); return; }
     const t = e.target.closest("[data-tip]"), k = t?.dataset.tip; if (!k) return;
     if (e.target.closest("[data-ta]")) { const it = itemByKey(k); setLine(k, it.pack_qty ? { packs: 1, units: 0 } : { packs: 0, units: 1 }); toast("נוסף לסל"); redrawCart(); }
@@ -1017,7 +1154,7 @@ async function showPick(id) {
   view.innerHTML = `<div class="row"><h1 class="grow">ליקוט הזמנה ${o.id}</h1><a href="#picking">לכל ההזמנות</a></div>
     <div class="card"><b>${esc(o.customer_name)}</b>${o.delivery_date ? `<div class="mut">אספקה ${new Date(o.delivery_date).toLocaleDateString("he-IL")}</div>` : ""}${o.notes ? `<div>הערה: ${esc(o.notes)}</div>` : ""}${o.return_reason ? `<div class="warntxt">הוחזר מהמשרד: ${esc(o.return_reason)}</div>` : ""}
       ${o.status === "מאושר" ? `<button class="pri big" id="ps">התחלת ליקוט</button>` : edit ? "" : `<div class="mut">${o.status === "בליקוט" ? "ההזמנה בליקוט אצל מלקט אחר" : "מצב: " + esc(o.status)}</div>`}</div>
-    <div id="pls"></div>
+    ${edit ? scanBtn("pscan", "סריקת פריט") : ""}<div id="pls"></div>
     ${edit ? `<div class="pickbar"><span class="grow" id="pp"></span><button id="prl">שחרור</button><button class="pri" id="pf">סיום ליקוט</button></div>` : ""}`;
   const html = (l) => {
     const st = !isMarked(l) ? "" : isFull(l) ? "full" : "part"; const it = { item_key: l.item_key, sort_name: l.items?.sort_name, image_url: l.items?.image_url };
@@ -1053,6 +1190,10 @@ async function showPick(id) {
     if (!el.isConnected) return;
     el.outerHTML = html(l); prog();
   };
+  $("#pscan").onclick = () => openScan((code, s) => { // רק פריט שבהזמנה. פריט אחר: אזהרה
+    const h = byCode(code, lines, (l) => l.items?.barcode), l = h.find((x) => !isMarked(x)) || h[0], o2 = l ? null : byCode(code)[0];
+    if (!l) { scanNone(s, code); return s.msg(o2 ? `לא בהזמנה הזאת: ${o2.name}` : `הברקוד ${code} לא בהזמנה הזאת`); }
+    s.close(); const r = $("#pls").querySelector(`[data-l="${l.id}"]`); if (!r) return; $("#pls").querySelectorAll(".hit").forEach((x) => x.classList.remove("hit")); r.classList.add("hit"); r.scrollIntoView({ block: "center" }); toast(l.item_name); }, "סריקת פריט");
   $("#prl").onclick = async () => { if (!confirmTwice($("#prl"))) return; const { error } = await sb.rpc("pick_release", { p_order: id, p_reason: "" }); if (error) return rpcErr(error); toast("ההזמנה שוחררה"); location.hash = "#picking"; };
   $("#pf").onclick = async () => {
     if (!confirmTwice($("#pf"))) return; $("#pf").disabled = true;
@@ -1071,7 +1212,7 @@ const ilDay = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/J
 const supplierNames = (rules = []) => [...new Set([...items.map((i) => i.sort_name), ...rules.map((r) => r.supplier)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
 const webviewNote = () => (IN_WEBVIEW ? `<div class="card warntxt">צילום והדפסה לא עובדים מתוך האפליקציה. צריך לפתוח את inbarshv.co.il בכרום.</div>` : "");
 const busy = async (b, fn) => { if (b.disabled) return; b.disabled = true; try { await fn(); } catch (e) { rpcErr(e); } finally { b.disabled = false; } };
-const goodsTabs = (on) => `<div class="row gtabs">${[["#goods", "קבלות"], ["#goods-returns", "חזרות לספק"], ["#goods-rules", "נוהל ספקים"], ...(isStaff() ? [["#goods-new", "מוצרים חדשים"], ["#goods-hash", "לחשבשבת"]] : [])].map(([h, t]) => `<a href="${h}" class="${h === on ? "on" : ""}">${t}</a>`).join("")}</div>`;
+const goodsTabs = (on) => `<div class="row gtabs">${[["#goods", "קבלות"], ["#goods-in", "צפוי להגיע"], ...(isStaff() ? [["#goods-orders", "הזמנות רכש"]] : []), ["#goods-returns", "חזרות לספק"], ["#goods-rules", "נוהל ספקים"], ...(isStaff() ? [["#goods-new", "מוצרים חדשים"], ["#goods-hash", "לחשבשבת"]] : [])].map(([h, t]) => `<a href="${h}" class="${h === on ? "on" : ""}">${t}</a>`).join("")}</div>`;
 
 async function shrink(file) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -1117,6 +1258,140 @@ async function showGoods() {
     + (isStaff() ? sec("להתאמה מול חשבונית", (r) => r.status === "ממתין להתאמה") : "") + sec("קודמות", () => true) || `<div class="empty">אין עדיין קבלות</div>`;
 }
 
+/* ---------- הזמנות רכש ומה שצפוי להגיע ---------- */
+const palTxt = (n) => { n = Number(n) || 0; return n === 0.5 ? "חצי משטח" : n === 1 ? "משטח אחד" : `${n0(n)} משטחים`; };
+const poPal = (o) => (o.lines || []).reduce((s, l) => s + Number(l.pallets), 0);
+const poLine = (l) => `<div>${esc(l.item_name)} · <b>${[Number(l.pallets) ? palTxt(l.pallets) : "", Number(l.packs) ? `${n0(l.packs)} קרטונים` : ""].filter(Boolean).join(", ")}</b></div>`;
+const dayName = (d) => new Date(d + "T12:00").toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "numeric" });
+const tm5 = (t) => (t ? String(t).slice(0, 5) : "");
+let inbound = null;
+async function loadIncoming() { inbound = await rpc("incoming_json"); return inbound; }
+const inSeen = () => { try { return JSON.parse(localStorage.getItem("inSeen") || "{}"); } catch { return {}; } };
+const inNews = () => (inbound?.orders || []).filter((o) => inSeen()[o.id] !== o.changed_at);
+function inBadge() { const b = $("#inN"); if (b) { const n = inNews().length; b.hidden = !n; b.textContent = n || ""; } }
+async function watchIncoming() { // כל דקה כשהאתר פתוח: הזמנה חדשה או מועד חדש
+  try { await loadIncoming(); } catch { return; }
+  let told = {}; try { told = JSON.parse(localStorage.getItem("inTold") || "{}"); } catch {}
+  const fresh = inNews().filter((o) => told[o.id] !== o.changed_at); inBadge(); if (!fresh.length) return;
+  try { localStorage.setItem("inTold", JSON.stringify(Object.fromEntries(inbound.orders.map((o) => [o.id, o.changed_at])))); } catch {}
+  const o = fresh[0], msg = fresh.length > 1 ? `${fresh.length} עדכונים במה שצפוי להגיע` : `${o.supplier}: ${palTxt(poPal(o))}${o.eta_date ? `, ${dayName(o.eta_date)} ${tm5(o.eta_time)}` : ", עוד אין מועד"}`;
+  toast(msg); try { navigator.vibrate?.(300); if (window.Notification?.permission === "granted") (await navigator.serviceWorker.ready).showNotification("צפוי להגיע למחסן", { body: msg, icon: "icon-192.png", tag: "incoming", dir: "rtl", lang: "he" }); } catch {}
+  if (location.hash === "#goods-in") drawIncoming();
+}
+async function showIncoming() {
+  if (!canReceive()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods-in")}<div id="inb"><div class="sk"><i></i><i></i><i></i></div></div>`;
+  try { await loadIncoming(); } catch (e) { if ($("#inb")) $("#inb").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`; return; }
+  drawIncoming();
+}
+function drawIncoming() {
+  const box = $("#inb"); if (!box || !inbound) return; const { orders, routes, max, today } = inbound, st = isStaff(), seen = inSeen();
+  const card = (o) => `<div class="card inc ${seen[o.id] !== o.changed_at ? "newc" : ""}" data-po="${o.id}"><div class="row"><b class="grow">${o.eta_time ? `<span class="tm">${tm5(o.eta_time)}</span> ` : ""}${esc(o.supplier)} · ${palTxt(poPal(o))}</b>${o.urgent ? `<span class="st bad">דחוף</span>` : ""}${seen[o.id] !== o.changed_at ? `<span class="st pick">חדש</span>` : ""}</div>
+      ${o.lines.map(poLine).join("")}${o.note ? `<div class="mut">${esc(o.note)}</div>` : ""}${o.supplier_note ? `<div class="mut">הספק כתב: ${esc(o.supplier_note)}</div>` : ""}
+      <div class="mut">${o.eta_date ? (o.eta_by === "ספק" ? "הספק קבע את המועד" : "המשרד קבע את המועד") : o.status === "מאושר" ? "אושרה, עוד לא נשלחה לספק" : "נשלחה, הספק עוד לא החזיר מועד"}</div>
+      <div class="row"><button class="pri" data-a="rcv">${o.receipt_id ? "המשך קבלה" : "הסחורה הגיעה"}</button>${st ? `<a class="btn wz" href="#goods-po/${o.id}">פרטים ומועד</a>` : ""}</div></div>`;
+  const late = orders.filter((o) => o.eta_date && o.eta_date < today), none = orders.filter((o) => !o.eta_date);
+  const days = [...new Set([today, ...orders.filter((o) => o.eta_date >= today).map((o) => o.eta_date), ...routes.map((r) => r.date)])].sort();
+  const day = (d) => { const a = orders.filter((o) => o.eta_date === d), out = routes.filter((r) => r.date === d), p = a.reduce((s, o) => s + poPal(o), 0), over = max && p > max;
+    return `<section class="dayb"><h2>${d === today ? "היום, " : ""}${dayName(d)}</h2>
+      <div class="load ${over ? "over" : ""}"><div class="row"><b class="grow">${a.length ? `נכנסים ${palTxt(p)}${max ? ` מתוך ${n0(max)}` : ""}` : "לא צפויה סחורה"}</b><span>${a.length ? `${a.length === 1 ? "ספק אחד" : a.length + " ספקים"}` : ""}</span></div>${max ? `<i style="--w:${Math.min(100, p / max * 100)}%"></i>` : ""}${over ? `<div class="warntxt">יותר מדי ליום אחד. כדאי להעביר ספק ליום אחר</div>` : ""}</div>
+      ${a.map(card).join("")}
+      ${out.length ? `<div class="card out"><b>יוצאות ${out.length === 1 ? "משאית אחת" : out.length + " משאיות"}</b>${out.map((r) => `<div><a href="#routes/${r.id}"><span class="tm">${tm5(r.start)}</span> ${esc(r.name)} · ${r.stops} לקוחות · ${r.status}</a></div>`).join("")}</div>` : ""}</section>`; };
+  const ask = window.Notification && Notification.permission === "default";
+  box.innerHTML = `${st ? `<div class="card row"><a class="btn pri" href="#goods-po">+ הזמנת רכש</a><a class="btn wz" href="#goods-orders">מעקב הזמנות</a><form id="mxf" class="row grow"><label>מקסימום משטחים ליום<input id="mx" inputmode="decimal" value="${max ? Number(max) : ""}" placeholder="בלי הגבלה"></label><button>שמירה</button></form></div>` : `<div class="card row"><span class="grow">חסר משהו במחסן?</span><a class="btn pri" href="#goods-po">+ צריך להזמין</a></div>`}
+    ${ask ? `<div class="card row"><span class="grow">רוצים התראה בטלפון או במחשב כשיש הזמנה חדשה?</span><button id="ntf">הפעלת התראות</button></div>` : ""}
+    ${late.length ? `<h2 class="warntxt">היו אמורות להגיע ולא הגיעו (${late.length})</h2>${late.map(card).join("")}` : ""}${days.map(day).join("")}${none.length ? `<h2>עוד בלי מועד (${none.length})</h2>${none.map(card).join("")}` : ""}`;
+  try { localStorage.setItem("inSeen", JSON.stringify(Object.fromEntries(orders.map((o) => [o.id, o.changed_at])))); } catch {} inBadge();
+  if ($("#ntf")) $("#ntf").onclick = async () => { await Notification.requestPermission(); drawIncoming(); };
+  if ($("#mxf")) $("#mxf").onsubmit = (e) => { e.preventDefault(); busy($("#mxf button"), async () => { const v = numIn($("#mx").value); if (Number.isNaN(v) || v === 0) throw new Error("צריך לרשום מספר"); await rpc("wh_max_save", { p_max: v }); toast("נשמר"); showIncoming(); }); };
+  box.onclick = (e) => { const b = e.target.closest("[data-a=rcv]"); if (b) busy(b, async () => { location.hash = "#goods/" + (await rpc("po_receive", { p_po: Number(b.closest("[data-po]").dataset.po) })); }); };
+}
+function poCompare(po, lines) { // הוזמן מול הגיע, לפי קרטונים
+  const used = new Set();
+  const row = (l) => { const g = lines.filter((x) => x.item_key && x.item_key === l.item_key && !x.refused); g.forEach((x) => used.add(x.id)); const want = Number(l.packs) * Number(l.pack_qty), got = g.reduce((s, x) => s + Number(x.total_units), 0);
+    const res = !g.length ? `<span class="mut">עוד לא נרשם</span>` : !want ? `הגיעו ${n0(got)} יחידות` : got === want ? `<b class="res">✔ הכול הגיע</b>` : `<span class="warntxt">${got < want ? "חסר" : "עודף"} ${n0(Math.abs(want - got))} יחידות</span>`;
+    return `<div class="row"><span class="grow">${esc(l.item_name)}<span class="mut"> · הוזמנו ${[Number(l.pallets) ? palTxt(l.pallets) : "", Number(l.packs) ? n0(l.packs) + " קרטונים" : ""].filter(Boolean).join(", ")}</span></span>${res}</div>`; };
+  const body = po.lines.map(row).join(""), extra = lines.filter((x) => !used.has(x.id) && !x.refused);
+  return `<div class="card"><h2>הזמנת רכש ${po.id}: הוזמן מול הגיע</h2>${body}${extra.length ? `<div class="warntxt">הגיע ולא הוזמן: ${extra.map((x) => esc(x.item_name)).join(", ")}</div>` : ""}</div>`;
+}
+const etaMsg = (o) => `שלום, הזמנה ${o.id} מעינבר ל${o.supplier}${o.urgent ? ", דחוף" : ""}:\n${o.lines.map((l) => `- ${l.item_name}: ${[Number(l.pallets) ? palTxt(l.pallets) : "", Number(l.packs) ? n0(l.packs) + " קרטונים" : ""].filter(Boolean).join(", ")}`).join("\n")}\nנא לבחור יום ושעה להגעה:\n${location.origin}${location.pathname}#eta/${o.token}`;
+const PO_ST = { "צריך להזמין": "bad", "ממתין לאישור": "wait", "מאושר": "ok", "נשלח לספק": "pick", "נקבע מועד": "ok", "הגיע": "done", "בוטל": "" };
+const daysSince = (t) => Math.max(0, Math.round((new Date(ilDay(new Date())) - new Date(ilDay(t))) / 864e5));
+const waited = (t) => { const d = daysSince(t); return d === 0 ? "היום" : d === 1 ? "אתמול" : `לפני ${d} ימים`; };
+const waOpen = (phone, text) => window.open(`https://wa.me/${(phone || "").replace(/\D/g, "").replace(/^0/, "972")}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+const remindMsg = (o) => `שלום, לגבי הזמנה ${o.id} מעינבר ל${o.supplier}: עוד לא קיבלנו מועד אספקה. נא לבחור יום ושעה:\n${location.origin}${location.pathname}#eta/${o.token}`;
+const posAll = async () => { const { data, error } = await sb.from("purchase_orders").select("*,lines:po_lines(*)").order("id", { ascending: false }).limit(500); if (error) throw error; return data; };
+async function showPos() { // איפה כל הזמנה עומדת
+  if (!isStaff()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods-orders")}<div class="row" style="margin-bottom:10px"><a class="btn pri" href="#goods-po">+ הזמנת רכש</a><a class="btn wz" href="#goods-late">דוח: ספקים שלא עדכנו</a></div><div id="pos"><div class="sk"><i></i><i></i></div></div>`;
+  let all; try { all = await posAll(); } catch (e) { if ($("#pos")) $("#pos").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`; return; } if (!$("#pos")) return;
+  const today = ilDay(new Date()), sub = (o) => o.status === "נשלח לספק" ? `נשלחה ${waited(o.sent_at)}, אין מועד${o.reminders ? ` · ${o.reminders === 1 ? "תזכורת אחת" : o.reminders + " תזכורות"}` : ""}` : o.status === "נקבע מועד" ? `${dayName(o.eta_date)} ${tm5(o.eta_time)}${o.eta_date < today ? " · היה אמור להגיע" : ""}` : o.status === "הגיע" ? `הגיע ${dmy(ilDay(o.arrived_at || o.changed_at))}` : `נפתחה ${waited(o.created_at)} · ${esc(o.created_by_name)}`;
+  const row = (o) => `<a class="pickrow" href="#goods-po/${o.id}"><span class="oid">#${o.id}</span><span class="grow"><b>${esc(o.supplier)}${poPal(o) ? " · " + palTxt(poPal(o)) : ""}${o.urgent ? ` <span class="st bad">דחוף</span>` : ""}</b><span class="${(o.status === "נשלח לספק" && daysSince(o.sent_at)) || (o.status === "נקבע מועד" && o.eta_date < today) ? "warntxt" : "mut"}">${sub(o)}</span></span><span class="st ${PO_ST[o.status]}">${o.status === "נשלח לספק" ? "הספק לא החזיר מועד" : o.status}</span></a>`;
+  const sts = ["צריך להזמין", "ממתין לאישור", "מאושר", "נשלח לספק", "נקבע מועד", "הגיע"], lab = { "מאושר": "אושרו, צריך לשלוח לספק", "נשלח לספק": "נשלחו, הספק לא החזיר מועד", "נקבע מועד": "יש מועד הגעה", "הגיע": "הגיעו" };
+  $("#pos").innerHTML = sts.map((t) => { const a = all.filter((o) => o.status === t); return a.length ? `<h2>${lab[t] || t} (${a.length})</h2>${a.slice(0, t === "הגיע" ? 20 : 500).map(row).join("")}` : ""; }).join("") || `<div class="empty">עוד אין הזמנות רכש</div>`;
+}
+async function showLate() { // סוף יום: מי לא עדכן מועד. בבוקר: תזכורת לכל אחד
+  if (!isStaff()) return showHome();
+  view.onclick = null; view.onchange = null; view.oninput = null;
+  view.innerHTML = `<div class="row"><h1 class="grow">ספקים שלא עדכנו מועד הגעה</h1><a href="#goods-orders">לכל ההזמנות</a></div><div id="lt"><div class="sk"><i></i><i></i></div></div>`;
+  let all; try { all = await posAll(); } catch (e) { return rpcErr(e); } if (!$("#lt")) return; const today = ilDay(new Date());
+  const no = all.filter((o) => o.status === "נשלח לספק").sort((a, b) => a.sent_at.localeCompare(b.sent_at)), late = all.filter((o) => o.status === "נקבע מועד" && o.eta_date < today && !o.receipt_id), unsent = all.filter((o) => o.status === "מאושר");
+  const txt = [`דוח רכש ${dmy(today)}`, `לא עדכנו מועד: ${no.length}`, ...no.map((o) => `- ${o.supplier}, הזמנה ${o.id}, נשלחה ${waited(o.sent_at)}${o.reminders ? `, תזכורות: ${o.reminders}` : ""}`), ...(late.length ? [`היו אמורים להגיע ולא הגיעו: ${late.length}`, ...late.map((o) => `- ${o.supplier}, הזמנה ${o.id}, ${dayName(o.eta_date)}`)] : []), ...(unsent.length ? [`אושרו ועוד לא נשלחו לספק: ${unsent.length}`, ...unsent.map((o) => `- ${o.supplier}, הזמנה ${o.id}`)] : [])].join("\n");
+  const row = (o, act) => `<div class="card row" data-o="${o.id}"><span class="grow"><b><a href="#goods-po/${o.id}">${esc(o.supplier)}</a></b> · הזמנה ${o.id}<div class="mut">${o.status === "נקבע מועד" ? `היה אמור להגיע ${dayName(o.eta_date)}` : o.status === "מאושר" ? "אושרה ולא נשלחה" : `נשלחה ${waited(o.sent_at)}${o.reminders ? ` · תזכורת אחרונה ${waited(o.reminded_at)} (${o.reminders})` : ""}`}${o.phone ? ` · ${esc(o.phone)}` : " · אין טלפון"}</div></span>${act ? `<button class="${o.reminded_at && ilDay(o.reminded_at) === today ? "" : "pri"}" data-rem>${o.reminded_at && ilDay(o.reminded_at) === today ? "✔ נשלחה היום, שוב" : "תזכורת בוואטסאפ"}</button>` : ""}</div>`;
+  $("#lt").innerHTML = `<div class="row" style="margin-bottom:10px"><button id="lsend">שליחת הדוח בוואטסאפ</button><button id="lcopy">העתקת הדוח</button></div>${no.length ? `<h2>לא עדכנו מועד (${no.length})</h2>${no.map((o) => row(o, 1)).join("")}` : `<div class="card okc">כל הספקים עדכנו מועד</div>`}${late.length ? `<h2>היו אמורים להגיע ולא הגיעו (${late.length})</h2>${late.map((o) => row(o)).join("")}` : ""}${unsent.length ? `<h2>אושרו ועוד לא נשלחו (${unsent.length})</h2>${unsent.map((o) => row(o)).join("")}` : ""}`;
+  $("#lsend").onclick = () => waOpen("", txt); $("#lcopy").onclick = async () => { try { await navigator.clipboard.writeText(txt); toast("הדוח הועתק"); } catch { prompt("להעתקה:", txt); } };
+  $("#lt").onclick = (e) => { const b = e.target.closest("[data-rem]"); if (!b) return; const o = no.find((x) => String(x.id) === b.closest("[data-o]").dataset.o); waOpen(o.phone, remindMsg(o)); busy(b, async () => { await rpc("po_step", { p_po: o.id, p_act: "remind" }); showLate(); }); };
+}
+async function showPo(id) {
+  const st = isStaff(); if (!canReceive() || (id && !st)) return showHome(); // מחסנאי יכול רק לבקש הזמנה חדשה
+  view.onclick = null; view.onchange = null; view.oninput = null; view.innerHTML = `<div class="sk"><i></i><i></i></div>`;
+  let o = { lines: [], log: [], status: "" }; if (id) { const { data } = await sb.from("purchase_orders").select("*,lines:po_lines(*)").eq("id", id).maybeSingle(); if (!data) { view.innerHTML = `<div class="empty">ההזמנה לא נמצאה</div>`; return; } o = data; o.lines.sort((a, b) => a.id - b.id); }
+  const lock = id && (["הגיע", "בוטל"].includes(o.status) || o.receipt_id), live = ["מאושר", "נשלח לספק", "נקבע מועד"].includes(o.status); let ls = o.lines.map((l) => ({ ...l }));
+  const last = id || !st ? null : (await sb.from("purchase_orders").select("supplier,phone").neq("phone", "").order("id", { ascending: false }).limit(200)).data || [];
+  const steps = ["צריך להזמין", "ממתין לאישור", "מאושר", "נשלח לספק", "נקבע מועד", "הגיע"], at = steps.indexOf(o.status);
+  view.innerHTML = `<div class="row"><h1 class="grow">${id ? `הזמנת רכש ${id} · ${esc(o.supplier)}` : st ? "הזמנת רכש חדשה" : "צריך להזמין"}</h1><a href="${st ? "#goods-orders" : "#goods-in"}">חזרה לרשימה</a></div>
+    ${id ? (o.status === "בוטל" ? `<div class="card"><span class="st">בוטל</span></div>` : `<ol class="stepz">${steps.map((t, n) => `<li class="${n < at ? "dn" : n === at ? "cur" : ""}">${t}</li>`).join("")}</ol>`) : ""}
+    ${o.status === "ממתין לאישור" ? `<div class="card"><b>לבדוק מוצרים, כמויות ומחירים, ואז לאשר.</b><div class="row"><button class="pri" data-step="approve">אישור ההזמנה</button><button data-step="back">החזרה לתיקון</button></div></div>` : ""}
+    ${id && !lock && live ? `<div class="card"><h2>${o.status === "מאושר" ? "עכשיו שולחים לספק" : "מועד הגעה"}</h2><div>${o.eta_date ? `<b>${dayName(o.eta_date)} ${tm5(o.eta_time)}</b> <span class="mut">(${o.eta_by === "ספק" ? "קבע הספק" : "קבע המשרד"})</span>` : o.status === "נשלח לספק" ? `<span class="warntxt">נשלחה ${waited(o.sent_at)}, הספק עוד לא החזיר מועד</span>` : ""}${o.supplier_note ? `<div>הספק כתב: ${esc(o.supplier_note)}</div>` : ""}</div>
+      <div class="row">${o.status === "נשלח לספק" ? `<button class="pri" id="rem">תזכורת לספק בוואטסאפ</button>` : ""}<button class="${o.status === "מאושר" ? "pri" : ""}" id="wa">${o.status === "מאושר" ? "שליחה לספק בוואטסאפ" : "שליחה חוזרת"}</button><button id="cp">העתקת ההודעה</button></div>
+      <form class="row" id="ef"><label>או לקבוע כאן: יום<input type="date" id="ed" value="${o.eta_date || ""}" min="${ilDay(new Date())}" required></label><label>שעה<input type="time" id="et" value="${tm5(o.eta_time)}"></label><button>שמירת מועד</button></form></div>` : o.receipt_id ? `<div class="card"><a href="#goods/${o.receipt_id}">לקבלת הסחורה</a></div>` : ""}
+    <form class="card gform" id="pf">${live && !lock ? `<div class="warntxt">שינוי בהזמנה מחזיר אותה לאישור, ואז שולחים שוב לספק</div>` : ""}<div class="grid2"><label>ספק<input id="psup" list="sups" value="${esc(o.supplier || "")}" autocomplete="off" required></label>${st ? `<label>טלפון הספק לוואטסאפ<input id="pph" inputmode="tel" value="${esc(o.phone || "")}"></label>` : ""}</div><datalist id="sups">${supplierNames().map((s) => `<option value="${esc(s)}">`).join("")}</datalist>
+      <div id="pls"></div>${lock ? "" : `<h2>הוספת פריט</h2><div id="pip"></div><div class="grid2"><label>משטחים<input id="npl" inputmode="decimal"></label><label>קרטונים<input id="npk" inputmode="decimal"></label><label>יחידות בקרטון<input id="npq" inputmode="decimal"></label>${st ? `<label>מחיר ליחידה<input id="npr" inputmode="decimal"></label>` : ""}</div><button type="button" id="padd">הוספה להזמנה</button>`}
+      <label>הערה למחסן<input id="pnt" value="${esc(o.note || "")}"></label><label class="ck"><input type="checkbox" id="pur" ${o.urgent ? "checked" : ""}> דחוף</label>
+      ${lock ? "" : `<div class="row">${st ? `<button class="pri" id="psv">שמירה והעברה לאישור</button>${!live ? `<button type="button" id="pnd">רק לרשום שצריך להזמין</button>` : ""}` : `<button class="pri" id="psv">שליחת הבקשה למשרד</button>`}${id ? `<button type="button" class="bad" data-step="cancel">ביטול ההזמנה</button>` : ""}</div>`}</form>
+    ${o.log.length ? `<div class="card"><h2>מה קרה בהזמנה</h2>${[...o.log].reverse().map((g) => `<div class="mut">${new Date(g.at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })} · ${esc(g.t)}${g.by ? ` · ${esc(g.by)}` : ""}</div>`).join("")}</div>` : ""}`;
+  let it = null; const pick = lock ? null : itemPicker($("#pip"), (i) => { it = i; if (i) $("#npq").value = Number(i.pack_qty) || ""; });
+  const draw = () => { const sum = ls.reduce((s, l) => s + (l.price && l.packs && l.pack_qty ? l.price * l.packs * l.pack_qty : 0), 0), miss = ls.some((l) => !(l.price && l.packs && l.pack_qty)); $("#pls").innerHTML = ls.map((l, n) => `<div class="row poli"><span class="grow">${esc(l.item_name)}<div class="mut">${[Number(l.pallets) ? palTxt(l.pallets) : "", Number(l.packs) ? `${n0(l.packs)} קרטונים` : "", l.price != null ? `₪${money(l.price)} ליחידה` : ""].filter(Boolean).join(" · ")}</div></span>${lock ? "" : `<button type="button" data-rm="${n}">הסרה</button>`}</div>`).join("") + (ls.length ? `<div class="row"><b class="grow">${ls.some((l) => Number(l.pallets)) ? palTxt(ls.reduce((s, l) => s + Number(l.pallets), 0)) : ""}</b>${sum ? `<b>₪${money(sum)} לפני מע"מ${miss ? ", לא כולל שורות בלי כמות או מחיר" : ""}</b>` : ""}</div>` : `<div class="mut">עוד אין פריטים</div>`); };
+  draw(); $("#pls").onclick = (e) => { const b = e.target.closest("[data-rm]"); if (b) { ls.splice(b.dataset.rm, 1); draw(); } };
+  if (st) $("#psup").onchange = () => { if (!$("#pph").value) $("#pph").value = last?.find((x) => x.supplier === $("#psup").value)?.phone || ""; };
+  view.onclick = (e) => { const b = e.target.closest("[data-step]"); if (!b) return; const a = b.dataset.step; let why = ""; if (a === "cancel" && !confirmTwice(b)) return; if (a === "back") { why = prompt("מה צריך לתקן?"); if (!why) return; } busy(b, async () => { await rpc("po_step", { p_po: id, p_act: a, p_why: why }); if (a === "approve") toast("אושרה. עכשיו שולחים לספק"); showPo(id); }); };
+  if (lock) return;
+  const add = () => { const v = [numIn($("#npl").value), numIn($("#npk").value), numIn($("#npq").value), numIn($("#npr")?.value)]; if (!pick.input.value.trim()) throw new Error("צריך לבחור פריט"); if (v.some(Number.isNaN)) throw new Error("צריך לרשום מספרים"); if (!v[0] && !v[1]) throw new Error("צריך לרשום משטחים או קרטונים");
+    ls.push({ item_key: it?.item_key || "", item_name: pick.input.value.trim(), pallets: v[0] || 0, packs: v[1] || 0, pack_qty: v[2] || 0, price: v[3] }); it = null; pick.input.value = ""; ["npl", "npk", "npq", "npr"].forEach((x) => { if ($("#" + x)) $("#" + x).value = ""; }); draw(); };
+  $("#padd").onclick = () => { try { add(); } catch (e) { rpcErr(e); } };
+  const save = (b, need) => busy(b, async () => { if (pick.input.value.trim()) add(); // פריט שמילאו ושכחו להוסיף
+    const v = await rpc("po_save", { p: { id: id || "", need, supplier: $("#psup").value, phone: $("#pph")?.value || "", urgent: $("#pur").checked, note: $("#pnt").value, lines: ls } });
+    toast(need ? "נרשם שצריך להזמין" : "ההזמנה עברה לאישור"); if (!st) location.hash = "#goods-in"; else if (location.hash === "#goods-po/" + v) showPo(v); else location.hash = "#goods-po/" + v; });
+  $("#pf").onsubmit = (e) => { e.preventDefault(); save($("#psv"), !st); }; if ($("#pnd")) $("#pnd").onclick = () => save($("#pnd"), true);
+  if ($("#wa")) { const sent = async () => { if (o.status === "מאושר") { await rpc("po_step", { p_po: id, p_act: "sent" }); showPo(id); } };
+    $("#wa").onclick = (e) => { waOpen(o.phone, etaMsg(o)); busy(e.target, sent); };
+    $("#cp").onclick = async (e) => { try { await navigator.clipboard.writeText(etaMsg(o)); toast("ההודעה הועתקה"); } catch { prompt("להעתקה:", etaMsg(o)); } busy(e.target, sent); };
+    if ($("#rem")) $("#rem").onclick = (e) => { waOpen(o.phone, remindMsg(o)); busy(e.target, async () => { await rpc("po_step", { p_po: id, p_act: "remind" }); showPo(id); }); };
+    $("#ef").onsubmit = (e) => { e.preventDefault(); busy($("#ef button"), async () => { await rpc("po_eta", { p_po: id, p_date: $("#ed").value, p_time: $("#et").value || null }); const i = await loadIncoming(), p = i.orders.filter((x) => x.eta_date === $("#ed").value).reduce((s, x) => s + poPal(x), 0); toast(i.max && p > i.max ? `נשמר, אבל ביום הזה כבר ${palTxt(p)}` : "המועד נשמר"); showPo(id); }); }; }
+}
+async function showEta(token) { // הדף שהספק פותח מהקישור
+  document.body.classList.remove("booting", "authbg"); $("#top").hidden = true; let o = null; try { o = await rpc("supplier_po", { p_token: token }); } catch {}
+  if (!o) { view.innerHTML = `<div class="empty">הקישור לא תקף. אפשר לפנות לעינבר</div>`; return; }
+  const closed = !o.open;
+  view.innerHTML = `<div class="etap"><h1>הזמנה ${o.id} מעינבר</h1><div class="card"><b>${esc(o.supplier)}</b> · הוזמן ב-${dmy(o.ordered)}${o.urgent ? ` <span class="st bad">דחוף</span>` : ""}${o.lines.map(poLine).join("")}</div>
+    ${o.eta_date ? `<div class="card okc">המועד שנקבע: <b>${dayName(o.eta_date)} ${tm5(o.eta_time)}</b></div>` : ""}${closed ? `<div class="empty">${o.cancelled ? "ההזמנה בוטלה" : "אין צורך לעדכן מועד בהזמנה הזאת. תודה"}</div>` : `<form class="card gform" id="et"><h2>${o.eta_date ? "שינוי המועד" : "מתי הסחורה מגיעה?"}</h2>
+      <div class="dgrid">${o.days.map((d) => `<label class="dopt ${d.full ? "fulld" : ""}"><input type="radio" name="d" value="${d.d}" ${d.full ? "disabled" : ""} ${d.d === o.eta_date && !d.full ? "checked" : ""}><span>${dayName(d.d)}${d.full ? "<small>מלא</small>" : ""}</span></label>`).join("")}</div>
+      <label>שעה משוערת<input type="time" name="t" min="06:00" max="17:00" value="${tm5(o.eta_time)}" required></label><label>הערה<input name="n" maxlength="300" value="${esc(o.supplier_note)}" placeholder="שם הנהג או טלפון"></label><button class="pri big">שליחה לעינבר</button></form>`}</div>`;
+  if ($("#et")) $("#et").onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target); if (!f.get("d")) return toast("צריך לבחור יום"); busy($("#et button"), async () => { try { await rpc("supplier_po_eta", { p_token: token, p_date: f.get("d"), p_time: f.get("t"), p_note: f.get("n") }); } catch (x) { if (/מלא/.test(x.message)) await showEta(token); throw x; } await showEta(token); toast("תודה, המועד נקלט"); }); };
+}
+
 async function showReceive(id) {
   if (!canReceive()) return showHome();
   view.onclick = null; view.onchange = null; view.oninput = null;
@@ -1125,6 +1400,7 @@ async function showReceive(id) {
   if (!r || !lines) { view.innerHTML = `<div class="empty">הקבלה לא נמצאה</div>`; return; }
   const [{ data: rule }, { data: rets }] = await Promise.all([sb.from("supplier_rules").select("*").eq("supplier", r.supplier).maybeSingle(),
     sb.from("supplier_returns").select("*").eq("supplier", r.supplier).or(`status.eq.ממתין לנהג,receipt_id.eq.${id}`).order("id")]);
+  const po = await rpc("receipt_po", { p_receipt: id }).catch(() => null);
   if (location.hash !== "#goods/" + id) return;
   const again = () => showReceive(id), own = r.received_by === me.id || isStaff(), open = r.status === "בקבלה" && own, sign = r.status === "ממתין לחתימות" && own, closed = !["בקבלה", "ממתין לחתימות"].includes(r.status);
   const red = lines.filter((l) => l.refused && !l.returned), wait = (rets || []).filter((b) => b.status === "ממתין לנהג" && b.skip_receipt !== id);
@@ -1142,7 +1418,7 @@ async function showReceive(id) {
       ${open ? `<div class="row"><label>מספר תעודה<input id="gno" value="${esc(r.note_no)}"></label><label class="grow">הערות<input id="grm" value="${esc(r.remarks)}"></label>${camBtn("gnp", "צילום התעודה")}</div>` : `<div>תעודה: ${esc(r.note_no || "לא נרשמה")}${r.remarks ? ` · ${esc(r.remarks)}` : ""}</div>`}${photoBox(r.note_photos)}</div>
     ${open && (red.length || wait.length) ? `<div class="stopbar">⛔ לא לשחרר את הנהג${red.length ? `<div>להחזיר לו: ${red.map((l) => esc(l.item_name)).join(", ")}</div>` : ""}${wait.length ? `<div>צריך לקחת חזרות: ${wait.map((b) => esc(b.item_name)).join(", ")}</div>` : ""}</div>` : ""}
     ${(rets || []).length ? `<h2>חזרות של הספק (${rets.length})</h2>${rets.map((b) => `<div class="card row" data-r="${b.id}"><span class="grow"><b>${esc(b.item_name)}</b> · ${n0(b.units)} יחידות${b.reason ? ` · ${esc(b.reason)}` : ""}${b.skip_receipt === id ? `<div class="warntxt">הנהג לא לקח: ${esc(b.skip_reason)}</div>` : ""}</span>${b.receipt_id === id ? `<b>✔ הנהג לקח</b>` : ""}${open ? (b.receipt_id === id || b.skip_receipt === id ? `<button data-a="undo">ביטול הסימון</button>` : `<button class="pri" data-a="took">הנהג לקח</button><button data-a="skip">לא לקח</button>`) : ""}</div>`).join("")}` : ""}
-    <h2>פריטים (${lines.length})</h2>${open ? `<div id="lf"></div><button class="pri big" id="addl">+ פריט שהגיע</button>` : ""}<div id="lines">${lines.map(lineHtml).join("")}</div>
+    ${po ? poCompare(po, lines) : ""}<h2>פריטים (${lines.length})</h2>${open ? `<div id="lf"></div><button class="pri big" id="addl">+ פריט שהגיע</button>` : ""}<div id="lines">${lines.map(lineHtml).join("")}</div>
     ${open ? `<div class="card row"><label class="grow">שם הנהג<input id="drv" value="${esc(r.driver_name)}"></label><button class="pri" id="fin" ${lines.length ? "" : "disabled"}>סיום והדפסה לחתימה</button></div>` : ""}
     ${sign ? `<div class="card"><b>המחסנאי והנהג חותמים על הדף שלנו, לא על החשבונית.</b><div class="row"><button class="pri" id="prn">הדפסת הדף</button>${camBtn("sgn", "צילום הדף החתום")}<button id="back">חזרה לתיקון</button></div></div>` : ""}
     ${closed ? `<div class="card row"><span class="grow">נהג: ${esc(r.driver_name)} · הדף החתום:</span>${photoBox(r.signed_photos)}<button id="prn">הדפסה</button></div>${storeHtml(lines)}` : ""}
@@ -1173,14 +1449,75 @@ async function showReceive(id) {
   };
 }
 
+/* ---------- סריקת ברקוד במצלמה: הזמנה, זיכוי, חזרה, קבלת סחורה, ליקוט ומחסן ---------- */
+const ICO_SCAN = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>`;
+const scanBtn = (id, text = "סריקת ברקוד") => `<button type="button" class="scanb" id="${id}">${ICO_SCAN} ${text}</button>`;
+function byCode(raw, list = items, get = (i) => i.barcode) { // אפסים בהתחלה לא משנים. ברקוד של קרטון (14 ספרות) מוביל לפריט שבתוכו
+  const c = String(raw || "").trim(), z = (x) => String(x || "").trim().replace(/^0+/, ""); if (!z(c)) return [];
+  const ex = list.filter((i) => z(get(i)) === z(c)); if (ex.length || !/^\d{14}$/.test(c)) return ex;
+  return list.filter((i) => { const b = String(get(i) || "").trim(); return /^\d{8,13}$/.test(b) && b.padStart(13, "0").slice(0, 12) === c.slice(1, 13); });
+}
+let zxLoad = null;
+const loadZx = () => (zxLoad ||= new Promise((ok, no) => { const t = document.createElement("script"); t.src = "zxing.js?v=1"; t.onload = () => ok(window.ZXing); t.onerror = () => { zxLoad = null; no(new Error("הסורק לא נטען, נסו שוב")); }; document.head.appendChild(t); }));
+async function codeReader() { // כרום באנדרואיד קורא לבד. באייפון ובשאר נטענת ספרייה מהאתר שלנו
+  const F = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "itf"];
+  try { const have = "BarcodeDetector" in window ? await BarcodeDetector.getSupportedFormats() : []; if (have.includes("ean_13")) { const d = new BarcodeDetector({ formats: F.filter((f) => have.includes(f)) }); return async (cv) => (await d.detect(cv))[0]?.rawValue || ""; } } catch {}
+  const Z = await loadZx(), B = Z.BarcodeFormat, r = new Z.MultiFormatReader(); r.setHints(new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, [B.EAN_13, B.EAN_8, B.UPC_A, B.UPC_E, B.CODE_128, B.ITF]], [Z.DecodeHintType.TRY_HARDER, true]]));
+  return async (cv) => { try { return r.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))).getText(); } catch { return ""; } finally { r.reset(); } };
+}
+function openScan(onCode, title = "סריקת ברקוד") { // onCode(code, s): s.panel לתשובה, s.next() לסריקה הבאה, s.close() לסיום
+  $("#scan")?._close?.();
+  const el = document.createElement("div"); el.id = "scan"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", title);
+  el.innerHTML = `<div class="sch"><b class="grow">${title}</b><button type="button" id="sct" hidden>פנס</button><button type="button" id="scx">סגירה</button></div><div class="scv"><video playsinline muted autoplay></video><i></i></div><div id="scm" class="scm">פותח מצלמה...</div><div id="scp"></div>
+    <form id="scf" class="row"><input inputmode="numeric" placeholder="או להקליד ברקוד" autocomplete="off" aria-label="ברקוד" class="grow"><button>חיפוש</button></form>`;
+  document.body.appendChild(el); const v = el.querySelector("video"), cv = document.createElement("canvas"), m = $("#scm"), inp = el.querySelector("#scf input");
+  let stream = null, live = true, paused = false, last = "", tm = 0;
+  const close = () => { if (!live) return; live = false; clearTimeout(tm); stream?.getTracks().forEach((t) => t.stop()); removeEventListener("hashchange", close); el.remove(); };
+  const s = { panel: $("#scp"), msg: (t) => { m.textContent = t; }, close, next: () => { s.panel.innerHTML = ""; el.classList.remove("got"); inp.value = ""; last = ""; paused = false; m.textContent = stream ? "לכוון את הקו לברקוד" : "אפשר להקליד ברקוד"; } };
+  const got = (c) => { paused = true; el.classList.add("got"); navigator.vibrate?.(60); onCode(c, s); };
+  el._close = close; addEventListener("hashchange", close); $("#scx").onclick = close;
+  $("#scf").onsubmit = (e) => { e.preventDefault(); const c = inp.value.trim(); if (c) got(c); };
+  (async () => {
+    if (IN_WEBVIEW) return s.msg("הסריקה עוד לא עובדת מתוך האפליקציה. צריך לפתוח את inbarshv.co.il בכרום, או להקליד ברקוד.");
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("no camera");
+      const [st, read] = await Promise.all([navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } }).then((x) => { stream = x; if (!live) x.getTracks().forEach((t) => t.stop()); return x; }), codeReader()]);
+      if (!live) return; v.srcObject = st; await v.play().catch(() => {}); if (!paused) s.msg("לכוון את הקו לברקוד");
+      const tr = st.getVideoTracks()[0]; if (tr.getCapabilities?.().torch) { let on = false; $("#sct").hidden = false; $("#sct").onclick = () => { on = !on; tr.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); }; }
+      const tick = async () => { if (!live) return;
+        if (!paused && v.videoWidth) { const w = v.videoWidth, h = v.videoHeight, sh = Math.round(h * 0.6), k = Math.min(1, 1000 / w); cv.width = w * k; cv.height = sh * k; cv.getContext("2d", { willReadFrequently: true }).drawImage(v, 0, (h - sh) / 2, w, sh, 0, 0, cv.width, cv.height);
+          const c = await read(cv).catch(() => ""); if (!live) return; if (c && c === last && !paused) got(c); else if (c) last = c; } // פעמיים אותו מספר, כדי שלא תיכנס קריאה שגויה
+        tm = setTimeout(tick, 120); }; tick();
+    } catch (e) { if (!live) return; stream?.getTracks().forEach((t) => t.stop()); stream = null; s.msg(e.name === "NotAllowedError" ? "אין אישור למצלמה. צריך לאשר מצלמה לאתר בהגדרות הדפדפן, או להקליד ברקוד." : e.name === "NotFoundError" || e.message === "no camera" ? "לא נמצאה מצלמה. אפשר להקליד ברקוד." : `המצלמה לא נפתחה. אפשר להקליד ברקוד.`); }
+  })();
+  return s;
+}
+const scanList = (s, hits, pick) => { s.msg("יש כמה פריטים עם הברקוד הזה. איזה מהם?"); s.panel.innerHTML = `<div class="ires">${hits.slice(0, 40).map((i, n) => `<button type="button" data-n="${n}">${esc(i.name)} <span class="mut">${esc(i.sort_name || "")} · מפתח ${esc(i.item_key)}</span></button>`).join("")}</div>`; s.panel.onclick = (e) => { const b = e.target.closest("[data-n]"); if (b) { s.panel.onclick = null; pick(hits[b.dataset.n]); } }; };
+const scanNone = (s, code) => { s.msg(`הברקוד ${code} לא נמצא`); s.panel.innerHTML = `<button type="button" class="pri big">לסרוק שוב</button>`; s.panel.firstChild.onclick = () => s.next(); };
+const scanItem = (onItem) => openScan((code, s) => { const h = byCode(code), ok = (i) => { s.close(); onItem(i); }; h.length === 1 ? ok(h[0]) : h.length ? scanList(s, h, ok) : scanNone(s, code); });
+function scanOrder(after) { // סורקים, רושמים כמה, וממשיכים לפריט הבא
+  let n = 0;
+  openScan((code, s) => {
+    const h = byCode(code), show = (it) => {
+      const f = it.pack_qty ? "packs" : "units", l = cart[it.item_key] || { packs: 0, units: 0 }, was = Number(l[f]) || 0; s.msg(n ? `נוספו ${n} פריטים` : "כמה להזמין?");
+      s.panel.innerHTML = `<form class="scit"><div class="row">${thumb(it, 64)}<div class="grow"><b>${esc(it.name)}</b><div class="mut">₪${money(priceOf(it))} ליח'${it.pack_qty ? ` · ${Number(it.pack_qty)} באריזה` : ""}</div></div></div>${was ? `<div class="warntxt">כבר בסל: ${n0(was)} ${f === "packs" ? "אריזות" : "יחידות"}. הכמות כאן תחליף אותה</div>` : ""}
+        <label>${f === "packs" ? "אריזות" : "יחידות"}<input name="q" inputmode="decimal" value="${was || ""}" autocomplete="off"></label><div class="row"><button class="pri grow">הוספה וסריקת הבא</button><button type="button" data-skip>דילוג</button></div></form>`;
+      const fm = s.panel.querySelector("form"); fm.q.focus(); fm.q.select(); fm.querySelector("[data-skip]").onclick = () => s.next();
+      fm.onsubmit = (e) => { e.preventDefault(); const q = numIn(fm.q.value); if (!(q > 0)) return toast("צריך לרשום כמות"); setLine(it.item_key, { ...l, [f]: q }); n++; after(); s.next(); s.msg(`נוסף: ${it.name}, ${n0(q)} ${f === "packs" ? "אריזות" : "יחידות"}. לסרוק את הבא`); };
+    };
+    h.length === 1 ? show(h[0]) : h.length ? scanList(s, h, show) : scanNone(s, code);
+  }, "הזמנה בסריקה");
+}
+
 function itemPicker(box, onPick, ph = "שם פריט או ברקוד") {
-  box.innerHTML = `<input data-iq placeholder="${ph}" autocomplete="off"><div class="ires"></div>`;
+  box.innerHTML = `<div class="row iqr"><input data-iq class="grow" placeholder="${ph}" autocomplete="off"><button type="button" class="scanb" data-scan>${ICO_SCAN} סריקה</button></div><div class="ires"></div>`;
   const q = box.querySelector("input"), res = box.querySelector(".ires"); let hits = [];
-  const find = (t) => { const w = t.trim().split(/\s+/).filter(Boolean); if (!w.length) return []; const ex = items.filter((i) => i.barcode && i.barcode === t.trim()); return ex.length ? ex : items.filter((i) => w.every((x) => i.name.includes(x) || (i.barcode || "").includes(x) || i.item_key.includes(x))).slice(0, 8); };
+  const find = (t) => { const w = t.trim().split(/\s+/).filter(Boolean); if (!w.length) return []; const ex = /^\d{6,14}$/.test(t.trim()) ? byCode(t) : []; return ex.length ? ex : items.filter((i) => w.every((x) => i.name.includes(x) || (i.barcode || "").includes(x) || i.item_key.includes(x))).slice(0, 8); };
   const choose = (i) => { q.value = i.name; res.innerHTML = ""; onPick(i); };
-  q.oninput = () => { onPick(null); hits = find(q.value); if (hits.length === 1 && hits[0].barcode === q.value.trim()) return choose(hits[0]); res.innerHTML = hits.map((i, n) => `<button type="button" data-n="${n}">${esc(i.name)} <span class="mut">${esc(i.sort_name || "")} · ${esc(i.barcode || "")}</span></button>`).join(""); };
+  q.oninput = () => { onPick(null); hits = find(q.value); if (hits.length === 1 && byCode(q.value, hits).length) return choose(hits[0]); res.innerHTML = hits.map((i, n) => `<button type="button" data-n="${n}">${esc(i.name)} <span class="mut">${esc(i.sort_name || "")} · ${esc(i.barcode || "")}</span></button>`).join(""); };
   q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); if (hits.length === 1) choose(hits[0]); } }; // קורא ברקוד שולח Enter
   res.onclick = (e) => { const b = e.target.closest("button"); if (b) choose(hits[b.dataset.n]); };
+  box.querySelector("[data-scan]").onclick = () => scanItem((i) => { if (!q.isConnected) return; choose(i); [...(box.closest("form") || document).querySelectorAll('input[inputmode="decimal"]')].find((x) => box.compareDocumentPosition(x) & 4 && !x.value && x.offsetParent)?.focus(); });
   return { input: q, choose };
 }
 
@@ -1203,7 +1540,7 @@ function lineForm(id, l, done) {
   $("#lp").onchange = async (e) => {
     const files = [...e.target.files]; e.target.value = ""; $("#lsv").disabled = true; toast("מעלה...");
     try { photos.push(...(await uploadPhotos(id, files))); if (!$("#lph")) return; $("#lph").innerHTML = photoBox(photos, true); fillPhotos(box);
-      if (!it && "BarcodeDetector" in window) for (const x of files) { const c = await new BarcodeDetector().detect(await createImageBitmap(x)).catch(() => []); const hit = items.find((i) => i.barcode && c.some((k) => k.rawValue === i.barcode)); if (hit) { pick.choose(hit); toast("הפריט זוהה מהברקוד"); break; } }
+      if (!it && "BarcodeDetector" in window) for (const x of files) { const c = await new BarcodeDetector().detect(await createImageBitmap(x)).catch(() => []); const hs = c.map((k) => byCode(k.rawValue)).find((x) => x.length === 1), hit = hs?.[0]; if (hit) { pick.choose(hit); toast("הפריט זוהה מהברקוד"); break; } }
     } catch (x) { rpcErr(x); } finally { if ($("#lsv")) $("#lsv").disabled = false; }
   };
   $("#lph").onclick = (e) => { const b = e.target.closest("[data-delph]"); if (b) { photos = photos.filter((p) => p !== b.dataset.delph); $("#lph").innerHTML = photoBox(photos, true); fillPhotos(box); } };
