@@ -72,12 +72,17 @@ const IS_ANDROID = /android/i.test(navigator.userAgent) && !/wv\)/.test(navigato
 const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const IN_APP = matchMedia("(display-mode: standalone)").matches || navigator.userAgent.includes("; wv");
 function installBox() {
+  if (OLD_APP) return `<a class="btn gold dl" href="${APK_URL}">📲 יש אפליקציה חדשה, עם מצלמה. לעדכון</a>`;
   if (IN_APP) return "";
   if (IS_ANDROID) return `<a class="btn gold dl" href="inbar.apk" download>📲 הורדת האפליקציה לטלפון</a><div class="mut dlhelp">אחרי ההורדה: לפתוח את הקובץ ← "התקנה". אם הטלפון שואל — לאשר התקנה ממקור זה.</div>`;
   if (IS_IOS) return `<div class="mut dlhelp">📲 להתקנה באייפון: כפתור השיתוף ← "הוספה למסך הבית"</div>`;
   return `<a class="link" href="inbar.apk" download>📲 הורדת האפליקציה לאנדרואיד</a>`;
 }
-const IN_WEBVIEW = navigator.userAgent.includes("; wv");
+const IN_WEBVIEW = navigator.userAgent.includes("; wv"), APK_VER = Number(/InbarApp\/(\d+)/.exec(navigator.userAgent)?.[1] || 0), OLD_APP = IN_WEBVIEW && APK_VER < 5;
+const APK_URL = "https://github.com/brachiinbar-beep/klitot-app/raw/main/inbar.apk"; // נפתח בדפדפן, כי האפליקציה הישנה לא יודעת להוריד
+// חלון הדפסה: בדפדפן חלון חדש, באפליקציה הדפסה של אנדרואיד
+const printWin = () => { if (!APK_VER) return window.open("", "_blank"); let h = ""; return { document: { write: (t) => { h += t; }, close: () => window.InbarApp.printHtml(h.replace(/<script>[\s\S]*?<\/script>/g, "")) } }; };
+if (APK_VER) window.print = () => window.InbarApp.printPage();
 const isStaff = () => me && (me.role === "admin" || me.role === "approver");
 const itemByKey = (k) => items.find((i) => i.item_key === k);
 const lineUnits = (it, l) => (Number(l.packs) || 0) * (Number(it?.pack_qty) || 0) + (Number(l.units) || 0);
@@ -238,7 +243,7 @@ async function showHome() {
   view.innerHTML = `<section class="hero">
       <div><div class="hello">${hello}, ${esc(me.full_name || "")}</div>
       <div class="sub">${new Date().toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div></div>
-      <div class="row"><a class="btn gold" href="#catalog">הזמנה חדשה</a>${IS_ANDROID && !IN_APP ? `<a class="btn ghost" href="inbar.apk" download>📲 הורדת האפליקציה</a>` : ""}${lines ? `<a class="btn ghost" href="#cart">לסל (${lines})</a>` : ""}</div>
+      <div class="row"><a class="btn gold" href="#catalog">הזמנה חדשה</a>${OLD_APP ? `<a class="btn ghost" href="${APK_URL}">📲 עדכון האפליקציה</a>` : ""}${IS_ANDROID && !IN_APP ? `<a class="btn ghost" href="inbar.apk" download>📲 הורדת האפליקציה</a>` : ""}${lines ? `<a class="btn ghost" href="#cart">לסל (${lines})</a>` : ""}</div>
     </section>
     <div class="tiles" id="tiles">
       <a class="tile" href="#catalog" style="--g:${Math.round(items.filter((i) => imgSet.has(i.item_key)).length / Math.max(1, items.length) * 100)}" data-gl="עם תמונה"><div class="t">פריטים בקטלוג</div><div class="v">${items.length.toLocaleString("he-IL")}</div></a>
@@ -419,43 +424,40 @@ async function showPromos() {
 async function showProfit() {
   if (me.role !== "admin") return showHome();
   view.onclick = null; view.onchange = null; view.oninput = null;
-  const t = new Date(), f = new Date(t.getFullYear(), t.getMonth(), 1);
-  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  view.innerHTML = `<div class="row"><h1 class="grow">רווחיות לקוחות</h1>
-      <label class="inl">מתאריך <input type="date" id="pf" value="${iso(f)}"></label>
-      <label class="inl">עד <input type="date" id="pt" value="${iso(t)}"></label>
-      <select id="pq" style="max-width:190px"><option value="m">החודש</option><option value="pm">חודש קודם</option><option value="y">מתחילת השנה</option><option value="c">טווח חופשי</option></select></div>
-    <input id="pqs" placeholder="סינון לקוח לפי שם או מספר" style="max-width:320px;margin-bottom:10px">
-    <div id="pk" class="cgrid"></div><div id="pw" class="mut"></div><div class="card" id="pr"><div class="sk"><i></i><i></i><i></i><i></i></div></div>`;
-  let rows = [], open = null;
-  const load = async () => {
-    $("#pr").innerHTML = `<div class="sk"><i></i><i></i><i></i><i></i></div>`;
-    const { data, error } = await sb.rpc("profit_lines", { p_from: $("#pf").value, p_to: $("#pt").value });
-    if (error) { $("#pr").innerHTML = `<div class="empty">הדוח עוד לא זמין (${esc(error.message)})</div>`; return; }
-    rows = data || []; draw();
-  };
-  const pct = (p, s) => (s ? (p / s * 100).toFixed(1) + "%" : "—");
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10), n0d = new Date();
+  view.innerHTML = `<h1>רווחיות</h1><div class="row gtabs" id="pv"><button data-v="cust">לפי לקוח</button><button data-v="agent">לפי סוכן</button><button data-v="sup">לפי ספק</button></div>
+    <div class="grid2"><label>לקוח<select id="pc"><option value="">כל הלקוחות</option></select></label><label>סוכן<select id="pa"><option value="">כל הסוכנים</option></select></label></div>
+    <div class="row"><select id="pq" style="max-width:190px"><option value="m">החודש</option><option value="pm">חודש קודם</option><option value="y">השנה</option><option value="all">כל הנתונים</option><option value="c">טווח חופשי</option></select>
+      <label class="inl">מתאריך <input type="date" id="pf"></label><label class="inl">עד <input type="date" id="pt"></label></div>
+    <div id="pk" class="cgrid k2"></div><div id="pw" class="mut"></div><div class="card" id="pr"></div>`;
+  let rows = [], info = {}, mode = "agent", open = new Set(), seq = 0, first = true;
+  const agents = Object.fromEntries(((await sb.from("agents").select("agent_no,name")).data || []).map((a) => [a.agent_no, a.name])); if (!$("#pa")) return;
+  const ag = (n) => (n ? agents[n] || "סוכן " + n : "בלי סוכן"), cn = (a) => customers.find((c) => c.account === a)?.name || a;
+  const w0 = (v) => Math.round(v).toLocaleString("he-IL"), range = (a, b) => { $("#pf").value = iso(a); $("#pt").value = iso(b); }, pcp = (p, s) => (s ? (p / s * 100).toFixed(1) + "%" : "—");
+  const load = async () => { const my = ++seq; $("#pr").innerHTML = `<div class="sk"><i></i><i></i><i></i><i></i></div>`;
+    let d; try { d = await rpc("profit_report", { p_from: $("#pf").value, p_to: $("#pt").value }); } catch (e) { if (my === seq && $("#pr")) $("#pr").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`; return; }
+    if (my !== seq || !$("#pr")) return;
+    if (first && !d.rows.length && d.last) { first = false; const l = new Date(d.last + "T12:00"); range(new Date(l.getFullYear(), l.getMonth(), 1), l); $("#pq").value = "c"; return load(); } // בתחילת חודש עוד אין נתונים: פותחים על האחרונים שיש
+    first = false; info = d; rows = d.rows.map(([a, g, s, sales, known, cost]) => ({ a, g, s, sales, known, cost }));
+    const keep = $("#pa").value, nos = [...new Set(rows.map((r) => r.g))].sort((x, y) => x - y); $("#pa").innerHTML = `<option value="">כל הסוכנים</option>${nos.map((n) => `<option value="${n}">${esc(ag(n))}</option>`).join("")}`; if (nos.includes(Number(keep)) && keep !== "") $("#pa").value = keep; draw(); };
+  const sum = (a) => a.reduce((o, r) => { o.sales += r.sales; o.known += r.known; o.cost += r.cost; return o; }, { sales: 0, known: 0, cost: 0 });
+  const grp = (a, f) => { const m = new Map(); for (const r of a) { const k = f(r); m.has(k) ? m.get(k).push(r) : m.set(k, [r]); } return [...m].map(([k, x]) => ({ k, x, ...sum(x) })).sort((p, q) => q.sales - p.sales); };
+  const NAME = { cust: cn, agent: ag, sup: (x) => x }, KEY = { cust: (r) => r.a, agent: (r) => r.g, sup: (r) => r.s }, DRILL = { agent: ["agent", "cust", "sup"], cust: ["cust", "sup"], sup: ["sup", "cust"] };
   const draw = () => {
-    const w = $("#pqs").value.trim().split(/\s+/).filter(Boolean);
-    const rs = rows.filter((r) => w.every((x) => (r.customer_name || "").includes(x) || r.account.includes(x)));
-    const by = {}; let S = 0, C = 0, miss = new Set();
-    for (const r of rs) { const k = r.account; by[k] ??= { account: k, name: r.customer_name, sales: 0, cost: 0, sup: {} }; const b = by[k];
-      b.sales += Number(r.sales); b.cost += Number(r.cost); S += Number(r.sales); C += Number(r.cost); if (!r.has_cost) miss.add(r.item_key);
-      b.sup[r.supplier] ??= { sales: 0, cost: 0 }; b.sup[r.supplier].sales += Number(r.sales); b.sup[r.supplier].cost += Number(r.cost); }
-    const list = Object.values(by).sort((a, b) => (b.sales - b.cost) - (a.sales - a.cost));
-    $("#pk").innerHTML = `<div class="kpi"><div class="t">מכירות (לפני מע"מ)</div><div class="v">₪${money(S)}</div></div><div class="kpi"><div class="t">רווח גולמי</div><div class="v">₪${money(S - C)}</div></div><div class="kpi"><div class="t">אחוז רווח</div><div class="v">${pct(S - C, S)}</div></div>`;
-    $("#pw").textContent = miss.size ? `⚠ ל־${miss.size} פריטים אין עלות במערכת – הרווח שלהם מחושב כאילו העלות 0. צריך לטעון עלויות מחשבשבת.` : "";
-    $("#pr").innerHTML = list.length ? `<table><thead><tr><th>לקוח</th><th class="num">מכירות</th><th class="num">עלות</th><th class="num">רווח</th><th class="num">% רווח</th></tr></thead><tbody>${list.map((b) => `<tr class="prow" data-a="${esc(b.account)}"><td><b>${esc(b.name)}</b> <span class="mut">${esc(b.account)}</span> <span class="mut">${open === b.account ? "▲" : "▼"}</span></td><td class="num">${money(b.sales)}</td><td class="num">${money(b.cost)}</td><td class="num"><b>${money(b.sales - b.cost)}</b></td><td class="num ${b.sales - b.cost < 0 ? "neg" : ""}">${pct(b.sales - b.cost, b.sales)}</td></tr>${open === b.account ? Object.entries(b.sup).sort((x, y) => (y[1].sales - y[1].cost) - (x[1].sales - x[1].cost)).map(([n, v]) => `<tr class="psub"><td>↳ ${esc(n)}</td><td class="num">${money(v.sales)}</td><td class="num">${money(v.cost)}</td><td class="num">${money(v.sales - v.cost)}</td><td class="num ${v.sales - v.cost < 0 ? "neg" : ""}">${pct(v.sales - v.cost, v.sales)}</td></tr>`).join("") : ""}`).join("")}</tbody></table>` : `<div class="empty">אין חשבוניות בטווח הזה</div>`;
+    const c = $("#pc").value, g = $("#pa").value, rs = rows.filter((r) => (!c || r.a === c) && (g === "" || String(r.g) === g)), t = sum(rs), p = t.known - t.cost; view.querySelectorAll("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === mode));
+    $("#pk").innerHTML = [["מכירות לפני מע\"מ", "₪" + w0(t.sales)], ["רווח גולמי", "₪" + w0(p)], ["אחוז רווח", pcp(p, t.known)], ["חסר ל-25%", "₪" + w0(Math.max(0, t.known * 0.25 - p))]].map(([a, b]) => `<div class="kpi"><div class="t">${a}</div><div class="v">${b}</div></div>`).join("");
+    $("#pw").textContent = [info.last ? `הנתונים במערכת: ${dmy(info.first)} עד ${dmy(info.last)}` : "", t.sales - t.known > 1 ? `מכירות של ₪${w0(t.sales - t.known)} בלי מחיר קנייה לא נכללו ברווח` : ""].filter(Boolean).join(" · ");
+    const rec = (a, lv, path) => grp(a, KEY[DRILL[mode][lv]]).map((b) => { const id = path + "|" + b.k, more = lv < DRILL[mode].length - 1, q = b.known - b.cost, o = open.has(id);
+      return `<tr class="${more ? "prow" : ""} lv${lv}" ${more ? `data-o="${esc(id)}"` : ""}><td style="padding-inline-start:${10 + lv * 16}px">${more ? (o ? "▲ " : "▼ ") : ""}<b>${esc(NAME[DRILL[mode][lv]](b.k))}</b></td><td class="num">${w0(b.sales)}</td><td class="num">${w0(q)}</td><td class="num ${b.known && q / b.known < 0.13 ? "neg" : ""}">${pcp(q, b.known)}</td><td class="num">${w0(Math.max(0, b.known * 0.25 - q))}</td></tr>${o && more ? rec(b.x, lv + 1, id) : ""}`; }).join("");
+    $("#pr").innerHTML = rs.length ? `<table><thead><tr><th>${{ cust: "לקוח", agent: "סוכן", sup: "ספק" }[mode]}</th><th class="num">מכירות</th><th class="num">רווח</th><th class="num">% רווח</th><th class="num">חסר ל-25%</th></tr></thead><tbody>${rec(rs, 0, "")}</tbody></table>` : `<div class="empty">${c ? "ללקוח הזה אין מכירות בתאריכים האלה" : "אין מכירות בתאריכים האלה"}${info.last ? `. יש נתונים עד ${dmy(info.last)}` : ""}</div>`;
   };
-  $("#pr").onclick = (e) => { const tr = e.target.closest("tr.prow"); if (!tr) return; open = open === tr.dataset.a ? null : tr.dataset.a; draw(); };
-  $("#pqs").oninput = draw;
+  $("#pv").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) { mode = b.dataset.v; open.clear(); draw(); } };
+  $("#pr").onclick = (e) => { const r = e.target.closest("[data-o]"); if (!r) return; open.has(r.dataset.o) ? open.delete(r.dataset.o) : open.add(r.dataset.o); draw(); };
+  custCombo($("#pc")); $("#pc").onchange = () => { if ($("#pc").value && mode === "agent") mode = "cust"; draw(); }; $("#pa").onchange = draw;
   $("#pf").onchange = $("#pt").onchange = () => { $("#pq").value = "c"; load(); };
-  $("#pq").onchange = (e) => { const v = e.target.value, n = new Date(); let a, b = n;
-    if (v === "m") a = new Date(n.getFullYear(), n.getMonth(), 1); else if (v === "pm") { a = new Date(n.getFullYear(), n.getMonth() - 1, 1); b = new Date(n.getFullYear(), n.getMonth(), 0); } else if (v === "y") a = new Date(n.getFullYear(), 0, 1); else return;
-    $("#pf").value = iso(a); $("#pt").value = iso(b); load(); };
-  load();
+  $("#pq").onchange = (e) => { const v = e.target.value, n = new Date(); if (v === "m") range(new Date(n.getFullYear(), n.getMonth(), 1), n); else if (v === "pm") range(new Date(n.getFullYear(), n.getMonth() - 1, 1), new Date(n.getFullYear(), n.getMonth(), 0)); else if (v === "y") range(new Date(n.getFullYear(), 0, 1), n); else if (v === "all" && info.first) { $("#pf").value = info.first; $("#pt").value = info.last; } else return; load(); };
+  range(new Date(n0d.getFullYear(), n0d.getMonth(), 1), n0d); load();
 }
-
 
 /* ---------- קבלות ---------- */
 const RC_ST = { "ממתין לאישור": "wait", "מאושר": "ok", "נדחה": "bad", "נקלט": "done" };
@@ -677,7 +679,7 @@ async function showMoney() {
 function printReceipt(r) {
   if (!r) return;
   const c = customers.find((x) => x.account === r.account);
-  const w = window.open("", "_blank");
+  const w = printWin();
   if (!w) return toast("הדפדפן חסם חלון הדפסה");
   w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>אישור תשלום ${r.id}</title><style>body{font-family:Heebo,Arial,sans-serif;max-width:720px;margin:30px auto;color:#0a2537}h1{margin:0}table{width:100%;border-collapse:collapse;margin-top:14px}td,th{border:1px solid #cbd5e1;padding:6px 8px;text-align:right}th{background:#f1f5f9}.tot{font-size:22px;margin-top:14px}.mut{color:#64748b}.box{border:2px solid #0a2537;padding:16px;border-radius:6px}</style></head><body><div class="box">
     <img src="${location.origin}${location.pathname.replace(/[^/]*$/, "")}logo.png?v=3" style="height:60px;float:left">
@@ -1209,8 +1211,25 @@ const n0 = (v) => Number(v || 0).toLocaleString("he-IL", { maximumFractionDigits
 const numIn = (v) => { const t = String(v ?? "").replace(/[,\s]/g, ""); return t === "" ? null : /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; };
 const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; };
 const ilDay = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
-const supplierNames = (rules = []) => [...new Set([...items.map((i) => i.sort_name), ...rules.map((r) => r.supplier)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
-const webviewNote = () => (IN_WEBVIEW ? `<div class="card warntxt">צילום והדפסה לא עובדים מתוך האפליקציה. צריך לפתוח את inbarshv.co.il בכרום.</div>` : "");
+let suppliers = null, supOf = new Map(), supItems = new Map(); // ספקים מכרטיסי חשבשבת, ומה קונים מכל אחד
+async function loadSuppliers() {
+  if (suppliers) return; try {
+    const [a, b] = await Promise.all([loadAll("suppliers", "name,account_key", (q) => q.order("name")), loadAll("supplier_items", "supplier,item_key,last_at", (q) => q.order("last_at", { ascending: false }).order("supplier").order("item_key"))]);
+    for (const x of b) { if (!supOf.has(x.item_key)) supOf.set(x.item_key, x.supplier); if (!supItems.has(x.supplier)) supItems.set(x.supplier, new Set()); supItems.get(x.supplier).add(x.item_key); }
+    suppliers = a.map((x) => ({ account: x.account_key, name: x.name, n: supItems.get(x.name)?.size || 0 }));
+  } catch { /* הרשימה הישנה ממשיכה לעבוד */ }
+}
+const itemSupplier = (i) => (i ? supOf.get(i.item_key) || i.sort_name || "" : "");
+function supCombo(inp, onPick = () => {}) { // חיפוש ספק: מקישים כמה אותיות ובוחרים. ספק שלא ברשימה נשאר כמו שנכתב
+  if (!inp || !suppliers) return; inp.removeAttribute("list"); inp.autocomplete = "off"; const box = document.createElement("div"); box.className = "ccb"; inp.before(box); box.append(inp); const res = document.createElement("div"); res.className = "ccr"; res.hidden = true; box.append(res); let hits = [];
+  const draw = () => { const v = inp.value.trim(), all = custFind(v, suppliers); hits = all.slice(0, 40); res.hidden = false; res.innerHTML = hits.map((c, i) => `<button type="button" data-i="${i}"><b>${esc(c.name)}</b><span>${c.n ? `${c.n} פריטים · ` : ""}חשבון ${esc(c.account)}</span></button>`).join("") + (v && !suppliers.some((x) => x.name === v) ? `<button type="button" data-i="-1"><b>${esc(v)}</b><span>ספק חדש, לא ברשימה</span></button>` : ""); };
+  const set = (v) => { inp.value = v; res.hidden = true; inp.dispatchEvent(new Event("change", { bubbles: true })); onPick(v); };
+  inp.onfocus = draw; inp.oninput = draw; inp.onblur = () => setTimeout(() => { res.hidden = true; }, 150);
+  inp.onkeydown = (e) => { if (e.key === "Enter" && !res.hidden && hits[0]) { e.preventDefault(); set(hits[0].name); inp.blur(); } };
+  res.onmousedown = (e) => e.preventDefault(); res.onclick = (e) => { e.preventDefault(); const b = e.target.closest("button"); if (b) { set(b.dataset.i === "-1" ? inp.value.trim() : hits[b.dataset.i].name); inp.blur(); } };
+}
+const supplierNames = (rules = []) => [...new Set([...(suppliers ? suppliers.map((x) => x.name) : items.map((i) => i.sort_name)), ...rules.map((r) => r.supplier)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+const webviewNote = () => (OLD_APP ? `<div class="card warntxt">כדי לצלם צריך את האפליקציה החדשה. <a class="btn gold" href="${APK_URL}">עדכון האפליקציה</a></div>` : "");
 const busy = async (b, fn) => { if (b.disabled) return; b.disabled = true; try { await fn(); } catch (e) { rpcErr(e); } finally { b.disabled = false; } };
 const goodsTabs = (on) => `<div class="row gtabs">${[["#goods", "קבלות"], ["#goods-in", "צפוי להגיע"], ...(isStaff() ? [["#goods-orders", "הזמנות רכש"]] : []), ["#goods-returns", "חזרות לספק"], ["#goods-rules", "נוהל ספקים"], ...(isStaff() ? [["#goods-new", "מוצרים חדשים"], ["#goods-hash", "לחשבשבת"]] : [])].map(([h, t]) => `<a href="${h}" class="${h === on ? "on" : ""}">${t}</a>`).join("")}</div>`;
 
@@ -1245,9 +1264,11 @@ async function showGoods() {
   if (!canReceive()) return showHome();
   view.onclick = null; view.onchange = null; view.oninput = null;
   view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods")}${webviewNote()}
-    <form class="card row" id="gn"><label class="grow">ספק<input id="gsup" list="sups" autocomplete="off" required></label><label>מספר תעודת משלוח<input id="gno" autocomplete="off"></label><button class="pri">התחלת קבלה</button></form>
+    <form class="card row" id="gn"><label class="grow wide">ספק<input id="gsup" list="sups" autocomplete="off" required></label><label>מספר תעודת משלוח<input id="gno" autocomplete="off"></label><button class="pri">התחלת קבלה</button></form>
     <datalist id="sups">${supplierNames().map((s) => `<option value="${esc(s)}">`).join("")}</datalist><div id="gl"><div class="sk"><i></i><i></i><i></i></div></div>`;
-  $("#gn").onsubmit = (e) => { e.preventDefault(); busy($("#gn button"), async () => { location.hash = "#goods/" + (await rpc("goods_start", { p_supplier: $("#gsup").value, p_note_no: $("#gno").value })); }); };
+  const startGr = () => busy($("#gn .pri"), async () => { if (!$("#gsup").value.trim()) throw new Error("צריך לבחור ספק"); location.hash = "#goods/" + (await rpc("goods_start", { p_supplier: $("#gsup").value, p_note_no: $("#gno").value })); });
+  $("#gn").onsubmit = (e) => { e.preventDefault(); startGr(); };
+  loadSuppliers().then(() => $("#gsup") && !$("#gsup").closest(".ccb") && supCombo($("#gsup")));
   const { data, error } = await sb.from("goods_receipts").select("*,goods_lines(accepted_units,stored_at,refused)").order("created_at", { ascending: false }).limit(200);
   if (!$("#gl")) return;
   if (error) { $("#gl").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(error.message)}</div>`; return; }
@@ -1362,7 +1383,7 @@ async function showPo(id) {
       <label>הערה למחסן<input id="pnt" value="${esc(o.note || "")}"></label><label class="ck"><input type="checkbox" id="pur" ${o.urgent ? "checked" : ""}> דחוף</label>
       ${lock ? "" : `<div class="row">${st ? `<button class="pri" id="psv">שמירה והעברה לאישור</button>${!live ? `<button type="button" id="pnd">רק לרשום שצריך להזמין</button>` : ""}` : `<button class="pri" id="psv">שליחת הבקשה למשרד</button>`}${id ? `<button type="button" class="bad" data-step="cancel">ביטול ההזמנה</button>` : ""}</div>`}</form>
     ${o.log.length ? `<div class="card"><h2>מה קרה בהזמנה</h2>${[...o.log].reverse().map((g) => `<div class="mut">${new Date(g.at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })} · ${esc(g.t)}${g.by ? ` · ${esc(g.by)}` : ""}</div>`).join("")}</div>` : ""}`;
-  let it = null; const pick = lock ? null : itemPicker($("#pip"), (i) => { it = i; if (i) $("#npq").value = Number(i.pack_qty) || ""; });
+  let it = null; const pick = lock ? null : itemPicker($("#pip"), (i) => { it = i; if (i) $("#npq").value = Number(i.pack_qty) || ""; if (i && !$("#psup").value && supOf.has(i.item_key)) $("#psup").value = supOf.get(i.item_key); }, undefined, () => supItems.get($("#psup")?.value)); if (!lock) loadSuppliers().then(() => $("#psup")?.isConnected && !$("#psup").closest(".ccb") && supCombo($("#psup")));
   const draw = () => { const sum = ls.reduce((s, l) => s + (l.price && l.packs && l.pack_qty ? l.price * l.packs * l.pack_qty : 0), 0), miss = ls.some((l) => !(l.price && l.packs && l.pack_qty)); $("#pls").innerHTML = ls.map((l, n) => `<div class="row poli"><span class="grow">${esc(l.item_name)}<div class="mut">${[Number(l.pallets) ? palTxt(l.pallets) : "", Number(l.packs) ? `${n0(l.packs)} קרטונים` : "", l.price != null ? `₪${money(l.price)} ליחידה` : ""].filter(Boolean).join(" · ")}</div></span>${lock ? "" : `<button type="button" data-rm="${n}">הסרה</button>`}</div>`).join("") + (ls.length ? `<div class="row"><b class="grow">${ls.some((l) => Number(l.pallets)) ? palTxt(ls.reduce((s, l) => s + Number(l.pallets), 0)) : ""}</b>${sum ? `<b>₪${money(sum)} לפני מע"מ${miss ? ", לא כולל שורות בלי כמות או מחיר" : ""}</b>` : ""}</div>` : `<div class="mut">עוד אין פריטים</div>`); };
   draw(); $("#pls").onclick = (e) => { const b = e.target.closest("[data-rm]"); if (b) { ls.splice(b.dataset.rm, 1); draw(); } };
   if (st) $("#psup").onchange = () => { if (!$("#pph").value) $("#pph").value = last?.find((x) => x.supplier === $("#psup").value)?.phone || ""; };
@@ -1433,11 +1454,11 @@ async function showReceive(id) {
   const saveHead = (ph = r.note_photos) => rpc("goods_update", { p_receipt: id, p_note_no: $("#gno").value, p_remarks: $("#grm").value, p_note_photos: ph });
   $("#gno").onchange = $("#grm").onchange = () => saveHead().catch(rpcErr);
   $("#gnp").onchange = async (e) => { try { toast("מעלה..."); await saveHead([...r.note_photos, ...(await uploadPhotos(id, e.target.files))]); again(); } catch (x) { rpcErr(x); } };
-  $("#addl").onclick = () => lineForm(id, null, again);
+  $("#addl").onclick = () => lineForm(id, null, again, r.supplier);
   $("#fin").onclick = (e) => busy(e.target, async () => { await rpc("goods_finish", { p_receipt: id, p_driver: $("#drv").value }); await again(); $("#prn")?.scrollIntoView({ block: "center" }); toast("עכשיו מדפיסים את הדף וחותמים"); });
   view.onclick = (e) => {
     const b = e.target.closest("button[data-a]"); if (!b) return; const a = b.dataset.a, l = lines.find((x) => String(x.id) === b.closest("[data-l]")?.dataset.l), ret = Number(b.closest("[data-r]")?.dataset.r);
-    if (a === "edit") return lineForm(id, l, again);
+    if (a === "edit") return lineForm(id, l, again, r.supplier);
     if (a === "del" && !confirmTwice(b)) return;
     let why = ""; if (a === "skip") { why = prompt("למה הנהג לא לקח?"); if (!why) return; }
     busy(b, async () => {
@@ -1478,7 +1499,7 @@ function openScan(onCode, title = "סריקת ברקוד") { // onCode(code, s):
   el._close = close; addEventListener("hashchange", close); $("#scx").onclick = close;
   $("#scf").onsubmit = (e) => { e.preventDefault(); const c = inp.value.trim(); if (c) got(c); };
   (async () => {
-    if (IN_WEBVIEW) return s.msg("הסריקה עוד לא עובדת מתוך האפליקציה. צריך לפתוח את inbarshv.co.il בכרום, או להקליד ברקוד.");
+    if (OLD_APP) { s.msg("כדי לסרוק צריך את האפליקציה החדשה. אפשר גם להקליד ברקוד."); s.panel.innerHTML = `<a class="btn gold" href="${APK_URL}">עדכון האפליקציה</a>`; return; }
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("no camera");
       const [st, read] = await Promise.all([navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } }).then((x) => { stream = x; if (!live) x.getTracks().forEach((t) => t.stop()); return x; }), codeReader()]);
@@ -1509,19 +1530,21 @@ function scanOrder(after) { // סורקים, רושמים כמה, וממשיכי
   }, "הזמנה בסריקה");
 }
 
-function itemPicker(box, onPick, ph = "שם פריט או ברקוד") {
+function itemPicker(box, onPick, ph = "שם פריט או ברקוד", prefer = () => null) { // prefer: הפריטים של הספק, מופיעים ראשונים
   box.innerHTML = `<div class="row iqr"><input data-iq class="grow" placeholder="${ph}" autocomplete="off"><button type="button" class="scanb" data-scan>${ICO_SCAN} סריקה</button></div><div class="ires"></div>`;
   const q = box.querySelector("input"), res = box.querySelector(".ires"); let hits = [];
-  const find = (t) => { const w = t.trim().split(/\s+/).filter(Boolean); if (!w.length) return []; const ex = /^\d{6,14}$/.test(t.trim()) ? byCode(t) : []; return ex.length ? ex : items.filter((i) => w.every((x) => i.name.includes(x) || (i.barcode || "").includes(x) || i.item_key.includes(x))).slice(0, 8); };
+  const find = (t) => { const w = t.trim().split(/\s+/).filter(Boolean); if (!w.length) return []; const ex = /^\d{6,14}$/.test(t.trim()) ? byCode(t) : []; return ex.length ? ex : items.filter((i) => w.every((x) => i.name.includes(x) || (i.barcode || "").includes(x) || i.item_key.includes(x))).sort((a, b) => (prefer()?.has(b.item_key) || 0) - (prefer()?.has(a.item_key) || 0)).slice(0, 12); };
+  const list = () => { res.innerHTML = hits.map((i, n) => `<button type="button" data-n="${n}">${esc(i.name)} <span class="mut">${prefer()?.has(i.item_key) ? "" : esc(itemSupplier(i)) + " · "}${esc(i.barcode || "")}</span></button>`).join(""); };
+  const own = () => { const p = prefer(); if (q.value.trim() || !p?.size) return; hits = items.filter((i) => p.has(i.item_key)).slice(0, 150); list(); res.insertAdjacentHTML("afterbegin", `<div class="mut">מה שקונים מהספק הזה:</div>`); res.classList.add("long"); };
   const choose = (i) => { q.value = i.name; res.innerHTML = ""; onPick(i); };
-  q.oninput = () => { onPick(null); hits = find(q.value); if (hits.length === 1 && byCode(q.value, hits).length) return choose(hits[0]); res.innerHTML = hits.map((i, n) => `<button type="button" data-n="${n}">${esc(i.name)} <span class="mut">${esc(i.sort_name || "")} · ${esc(i.barcode || "")}</span></button>`).join(""); };
+  q.oninput = () => { onPick(null); hits = find(q.value); if (hits.length === 1 && byCode(q.value, hits).length) return choose(hits[0]); res.classList.remove("long"); list(); if (!q.value.trim()) own(); }; q.onfocus = own;
   q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); if (hits.length === 1) choose(hits[0]); } }; // קורא ברקוד שולח Enter
   res.onclick = (e) => { const b = e.target.closest("button"); if (b) choose(hits[b.dataset.n]); };
   box.querySelector("[data-scan]").onclick = () => scanItem((i) => { if (!q.isConnected) return; choose(i); [...(box.closest("form") || document).querySelectorAll('input[inputmode="decimal"]')].find((x) => box.compareDocumentPosition(x) & 4 && !x.value && x.offsetParent)?.focus(); });
   return { input: q, choose };
 }
 
-function lineForm(id, l, done) {
+function lineForm(id, l, done, supplier) {
   const box = $("#lf"); let it = l?.item_key ? itemByKey(l.item_key) || { item_key: l.item_key, name: l.item_name } : null, photos = [...(l?.photos || [])];
   box.innerHTML = `<form class="card gform" id="gf"><h2>${l ? "תיקון פריט" : "פריט שהגיע"}</h2>
     <div class="row">${camBtn("lp", "צילום הסחורה")}<span id="lph">${photoBox(photos, true)}</span></div><div class="mut">לצלם כך שרואים את הברקוד, התוקף והכשרות</div>
@@ -1535,7 +1558,7 @@ function lineForm(id, l, done) {
     <label>לא מקבלים את הפריט, הסיבה<input name="refuse_note" list="rfs" value="${esc(l?.refuse_note || "")}" placeholder="ריק = מקבלים"></label><datalist id="rfs"><option value="אין כשרות"><option value="לא הוזמן"><option value="הגיע פגום"></datalist>
     <label>הערה<input name="remark" value="${esc(l?.remark || "")}"></label>
     <div class="row"><button class="pri" id="lsv">שמירה</button><button type="button" id="lcx">ביטול</button></div></form>`;
-  const f = $("#gf"), pick = itemPicker($("#ip"), (i) => { it = i; $("#newit").hidden = !!i || !pick?.input.value; if (i && !f.pack_qty.value) f.pack_qty.value = Number(i.pack_qty) || ""; });
+  const f = $("#gf"), pick = itemPicker($("#ip"), (i) => { it = i; $("#newit").hidden = !!i || !pick?.input.value; if (i && !f.pack_qty.value) f.pack_qty.value = Number(i.pack_qty) || ""; }, undefined, () => supItems.get(supplier));
   if (l) pick.input.value = l.item_name;
   $("#lp").onchange = async (e) => {
     const files = [...e.target.files]; e.target.value = ""; $("#lsv").disabled = true; toast("מעלה...");
@@ -1556,7 +1579,7 @@ function lineForm(id, l, done) {
 }
 
 function printGoods(r, lines, rets) {
-  const w = window.open("", "_blank"); if (!w) return toast("הדפדפן חסם חלון הדפסה");
+  const w = printWin(); if (!w) return toast("הדפדפן חסם חלון הדפסה");
   const ok = lines.filter((l) => !l.refused), bad = lines.filter((l) => l.refused), took = rets.filter((b) => b.receipt_id === r.id), skip = rets.filter((b) => b.receipt_id !== r.id);
   w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>אישור קבלת סחורה ${r.id}</title><style>@page{size:A4;margin:12mm}body{font-family:Heebo,Arial,sans-serif;max-width:190mm;margin:0 auto;color:#111;font-size:13px}h1{margin:0;font-size:24px}h2{font-size:16px;margin:16px 0 4px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:5px 6px;text-align:right}th{background:#eee}tr{break-inside:avoid}.n{font-weight:700;font-size:15px}.red{border:3px solid #c00;padding:8px;margin-top:16px;break-inside:avoid}.red h2{color:#c00;margin-top:0;font-size:20px}.sig{display:flex;gap:30px;margin-top:30px;break-inside:avoid}.sig div{flex:1}.sig span{display:block;border-bottom:1px solid #111;height:38px;margin-bottom:4px}</style></head><body>
     <img src="${location.origin}${location.pathname.replace(/[^/]*$/, "")}logo.png?v=3" style="height:56px;float:left"><h1>אישור קבלת סחורה ${r.id}</h1>
@@ -1609,7 +1632,7 @@ async function showReturns() {
   view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods-returns")}<form class="card gform" id="bf"><h2>חזרה חדשה לספק</h2><div id="bip"></div>
     <div class="row"><label class="grow">ספק<input name="sup" list="sups" autocomplete="off" required></label><label>יחידות<input name="units" inputmode="decimal" required></label><label class="grow">סיבה<input name="why" list="bw"></label><button class="pri">הוספה</button></div></form>
     <datalist id="sups">${supplierNames().map((s) => `<option value="${esc(s)}">`).join("")}</datalist><datalist id="bw"><option value="פג תוקף"><option value="פגום"><option value="חזר מלקוח"></datalist><div id="bl"></div>`;
-  const f = $("#bf"); let it = null; const pick = itemPicker($("#bip"), (i) => { it = i; if (i) f.sup.value = i.sort_name || f.sup.value; });
+  const f = $("#bf"); let it = null; const pick = itemPicker($("#bip"), (i) => { it = i; if (i) f.sup.value = itemSupplier(i) || f.sup.value; }, undefined, () => supItems.get(f.sup.value)); loadSuppliers().then(() => f.isConnected && supCombo(f.sup));
   f.onsubmit = (e) => { e.preventDefault(); busy(f.querySelector(".pri"), async () => { const u = numIn(f.units.value); if (!u) throw new Error("כמות לא תקינה"); await rpc("return_add", { p_supplier: f.sup.value, p_key: it?.item_key || "", p_name: pick.input.value, p_units: u, p_reason: f.why.value }); showReturns(); }); };
   const { data, error } = await sb.from("supplier_returns").select("*").order("supplier").order("id", { ascending: false }).limit(1000);
   if (!$("#bl")) return; if (error) return ($("#bl").innerHTML = `<div class="empty">הטעינה נכשלה</div>`);
@@ -1623,7 +1646,7 @@ async function showRules() {
   view.onclick = null; view.onchange = null; view.oninput = null;
   view.innerHTML = `<h1>קבלת סחורה</h1>${goodsTabs("#goods-rules")}<div class="card">מינימום תוקף הוא מספר הימים שצריכים להישאר ביום שהסחורה מגיעה. פחות מזה מקבל חותמת אדומה ולא נקלט.</div><input id="rq" placeholder="חיפוש ספק" style="margin:10px 0"><div id="rl"></div>`;
   const { data, error } = await sb.from("supplier_rules").select("*"); if (!$("#rl")) return; if (error) return ($("#rl").innerHTML = `<div class="empty">הטעינה נכשלה</div>`);
-  const all = supplierNames(data), ed = isStaff(); 
+  await loadSuppliers(); if (!$("#rl")) return; const all = supplierNames(data), ed = isStaff(); 
   const draw = () => { const w = $("#rq").value.trim(); $("#rl").innerHTML = `<table><thead><tr><th>ספק</th><th>מינימום ימי תוקף</th><th>הוראות למחסנאי</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>${all.filter((s) => s.includes(w)).map((s) => { const x = data.find((d) => d.supplier === s); return `<tr data-s="${esc(s)}"><td>${esc(s)}</td><td>${ed ? `<input name="d" inputmode="numeric" style="width:80px" value="${x ? x.min_days : ""}">` : x ? x.min_days : "לא הוגדר"}</td><td>${ed ? `<input name="t" value="${esc(x?.rules || "")}">` : esc(x?.rules || "")}</td>${ed ? `<td><button data-a="sv">שמירה</button></td>` : ""}</tr>`; }).join("")}</tbody></table>`; };
   $("#rq").oninput = draw; draw();
   $("#rl").onclick = (e) => { const b = e.target.closest("button[data-a]"); if (!b) return; const t = b.closest("tr"); busy(b, async () => { const d = t.querySelector("[name=d]").value.trim(), txt = t.querySelector("[name=t]").value; if (!/^\d+$/.test(d)) throw new Error("צריך לרשום מספר ימים"); await rpc("supplier_rule_save", { p_supplier: t.dataset.s, p_min_days: Number(d), p_rules: txt }); const o = data.find((x) => x.supplier === t.dataset.s); if (o) { o.min_days = Number(d); o.rules = txt; } else data.push({ supplier: t.dataset.s, min_days: Number(d), rules: txt }); toast("נשמר"); }); };
@@ -1909,7 +1932,7 @@ async function showRoute(id) {
   };
 }
 function printRoute(r, stops, tl) {
-  const w = window.open("", "_blank"); if (!w) return toast("הדפדפן חסם חלון הדפסה"); const n = stops.length;
+  const w = printWin(); if (!w) return toast("הדפדפן חסם חלון הדפסה"); const n = stops.length;
   const o = (s) => s.orders.map((x) => (x.doc ? `חשבונית ${esc(x.doc)}` : `הזמנה ${x.id}`)).join(", ");
   w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>${esc(r.name)} ${dmy(r.route_date)}</title><style>@page{size:A4;margin:12mm}body{font-family:Heebo,Arial,sans-serif;font-size:13px;color:#111}h1{margin:0;font-size:22px}h2{font-size:17px;margin:18px 0 6px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:6px;text-align:right;vertical-align:top}th{background:#eee}tr{break-inside:avoid}.pb{break-before:page}</style></head><body>
     <h1>${esc(r.name)}${r.driver_name ? " · " + esc(r.driver_name) : ""}</h1><div>${dmy(r.route_date)} · יציאה ${r.start_time.slice(0, 5)} · מסיים ב${esc(r.end_name)}</div><h2>המסלול</h2><table><thead><tr><th>#</th><th>לקוח</th><th>כתובת</th><th>טלפון</th><th>שעות</th><th>הגעה משוערת</th><th>מסמכים</th></tr></thead><tbody>${stops.map((s, i) => `<tr><td>${i + 1}</td><td><b>${esc(s.name)}</b>${s.note ? `<br>${esc(s.note)}` : ""}</td><td>${esc([s.address, s.city].filter(Boolean).join(", "))}</td><td>${esc(s.phone)}</td><td>${hoursText(s)}</td><td>${s.eta ? etaText(s.eta) : hmText(tl.at[i])}</td><td>${o(s)}</td></tr>`).join("")}</tbody></table>
